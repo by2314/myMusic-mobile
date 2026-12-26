@@ -1,0 +1,1 @@
+-keep class com.github.mytv.music.lxruntime.LxQuickJsInterrupt { *; }
