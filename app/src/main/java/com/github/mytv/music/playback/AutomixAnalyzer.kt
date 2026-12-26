@@ -19,14 +19,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -264,13 +259,8 @@ private class OfflineFeatures(sampleRate: Int, channels: Int) {
 
     private val windowScratch = FloatArray(RHYTHM_FFT_SIZE)
     private val chroma = DoubleArray(12)
-    private var chromaHops = 0
-    private val fft = RealFft(RHYTHM_FFT_SIZE)
-    private val fftReal = FloatArray(RHYTHM_FFT_SIZE)
-    private val fftImag = FloatArray(RHYTHM_FFT_SIZE)
-    private val hann = FloatArray(RHYTHM_FFT_SIZE) { i ->
-        (0.5 - 0.5 * cos(2.0 * PI * i / (RHYTHM_FFT_SIZE - 1))).toFloat()
-    }
+    private val chromaBase = DoubleArray(12)
+    private val chromaScratch = DoubleArray(12)
 
     private val levels = ArrayList<Float>(4096)
     private var firstActiveMs = -1L
@@ -278,6 +268,8 @@ private class OfflineFeatures(sampleRate: Int, channels: Int) {
 
     fun configure(sampleRate: Int, channels: Int) {
         if (sampleRate == rate && channels == channelCount) return
+        syncChroma()
+        for (i in 0 until 12) chromaBase[i] = chroma[i]
         rate = sampleRate
         channelCount = channels.coerceAtLeast(1)
         hop = max(1, rate / 30)
@@ -286,6 +278,12 @@ private class OfflineFeatures(sampleRate: Int, channels: Int) {
         ringPos = 0
         ringCount = 0
         sinceHop = 0
+    }
+
+    /** 把 Rust 侧累计的色度能量读出来，和换采样率前留下的那一份相加。 */
+    private fun syncChroma() {
+        if (!analysis.readChroma(chromaScratch)) return
+        for (i in 0 until 12) chroma[i] = chromaBase[i] + chromaScratch[i]
     }
 
     fun push(buffer: ByteBuffer, encoding: Int) {
@@ -333,32 +331,11 @@ private class OfflineFeatures(sampleRate: Int, channels: Int) {
         val endS = sampleIndex.toDouble() / rate
         val frame = analysis.analyzePcm(windowScratch, rate, 1000f / 30f)
         tracker.push(endS, frame.fluxBass, frame.fluxMid)
-        levels += rhythmLoudness(lastRms)
+        levels += frame.loudness
         if (lastRms >= ACTIVE_RMS) {
             val endMs = (endS * 1000).toLong()
             if (firstActiveMs < 0) firstActiveMs = (endMs - RHYTHM_FFT_SIZE * 1000L / rate).coerceAtLeast(0)
             lastActiveMs = endMs
-        }
-        if (chromaHops++ % 3 == 0) accumulateChroma()
-    }
-
-    private fun accumulateChroma() {
-        for (i in 0 until RHYTHM_FFT_SIZE) {
-            fftReal[i] = windowScratch[i] * hann[i]
-            fftImag[i] = 0f
-        }
-        fft.transform(fftReal, fftImag)
-        val binHz = rate.toDouble() / RHYTHM_FFT_SIZE
-        val from = ceil(CHROMA_MIN_HZ / binHz).toInt()
-        val to = floor(CHROMA_MAX_HZ / binHz).toInt().coerceAtMost(RHYTHM_FFT_SIZE / 2 - 1)
-        for (bin in from..to) {
-            val frequency = bin * binHz
-            if (frequency <= 0.0) continue
-            val magnitude = kotlin.math.hypot(fftReal[bin].toDouble(), fftImag[bin].toDouble())
-            if (magnitude <= 0.0) continue
-            val midi = 69.0 + 12.0 * kotlin.math.ln(frequency / 440.0) / kotlin.math.ln(2.0)
-            val pitchClass = Math.floorMod(midi.roundToInt(), 12)
-            chroma[pitchClass] += magnitude * magnitude
         }
     }
 
@@ -367,6 +344,7 @@ private class OfflineFeatures(sampleRate: Int, channels: Int) {
     val durationMs: Long get() = sampleTotal * 1000L / rate
 
     fun toAnalysis(songKey: String, now: Long): AutomixAnalysis {
+        syncChroma()
         val grid = tracker.grid()
         val (keyIndex, minor, keyConfidence) = estimateKey(chroma)
         return AutomixAnalysis(
@@ -422,8 +400,6 @@ private class OfflineFeatures(sampleRate: Int, channels: Int) {
     private companion object {
         /** 起奏检测用的有效声音门槛：约 -44 dBFS。 */
         const val ACTIVE_RMS = 0.006f
-        const val CHROMA_MIN_HZ = 55.0
-        const val CHROMA_MAX_HZ = 2_000.0
         const val MAX_SECTIONS = 64
     }
 }

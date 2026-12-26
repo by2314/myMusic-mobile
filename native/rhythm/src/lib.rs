@@ -1,4 +1,4 @@
-use jni::objects::{JClass, JFloatArray};
+use jni::objects::{JClass, JDoubleArray, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::collections::VecDeque;
@@ -36,6 +36,9 @@ const KICK_SENSITIVITY: f32 = 45.0;
 
 const LOUDNESS_FLOOR_DB: f32 = -42.0;
 const LOUDNESS_CEIL_DB: f32 = -8.0;
+
+const CHROMA_MIN_HZ: f64 = 55.0;
+const CHROMA_MAX_HZ: f64 = 2_000.0;
 
 struct RealFft {
     reversed: Vec<usize>,
@@ -274,6 +277,8 @@ struct RhythmEngine {
     real: Vec<f32>,
     imag: Vec<f32>,
     spectrum: Vec<f32>,
+    magnitudes: Vec<f32>,
+    chroma: [f64; 12],
     bass_agc: AgcTracker,
     mid_agc: AgcTracker,
     treble_agc: AgcTracker,
@@ -295,6 +300,8 @@ impl RhythmEngine {
             real: vec![0.0; FFT_SIZE],
             imag: vec![0.0; FFT_SIZE],
             spectrum: vec![0.0; HALF_FFT],
+            magnitudes: vec![0.0; HALF_FFT],
+            chroma: [0.0; 12],
             bass_agc: AgcTracker::new(),
             mid_agc: AgcTracker::new(),
             treble_agc: AgcTracker::new(),
@@ -315,6 +322,7 @@ impl RhythmEngine {
         self.mid_flux.reset();
         self.smooth_energy = 0.0;
         self.last_raw_energy = 0.0;
+        self.chroma = [0.0; 12];
     }
 
     fn analyze(&mut self, samples: &[f32], sample_rate_hz: i32, dt_ms: f32, out: &mut [f32]) {
@@ -329,8 +337,28 @@ impl RhythmEngine {
 
         for i in 0..HALF_FFT {
             let mag = 2.0 * (self.real[i] * self.real[i] + self.imag[i] * self.imag[i]).sqrt() / FFT_SIZE as f32;
+            self.magnitudes[i] = mag;
             let db = 20.0 * mag.max(1e-12).log10();
             self.spectrum[i] = ((db - MIN_DB) / (MAX_DB - MIN_DB) * 255.0).clamp(0.0, 255.0);
+        }
+        // 色度能量：同一趟 FFT 顺带累计，调性估计直接用
+        let chroma_bin_hz = sample_rate_hz as f64 / FFT_SIZE as f64;
+        if chroma_bin_hz > 0.0 {
+            let from = (CHROMA_MIN_HZ / chroma_bin_hz).ceil() as usize;
+            let to = ((CHROMA_MAX_HZ / chroma_bin_hz).floor() as usize).min(HALF_FFT - 1);
+            for bin in from..=to {
+                let mag = self.magnitudes[bin] as f64;
+                if mag <= 0.0 {
+                    continue;
+                }
+                let freq = bin as f64 * chroma_bin_hz;
+                if freq <= 0.0 {
+                    continue;
+                }
+                let midi = 69.0 + 12.0 * (freq / 440.0).ln() / std::f64::consts::LN_2;
+                let pitch = (midi.round() as i64).rem_euclid(12) as usize;
+                self.chroma[pitch] += mag * mag;
+            }
         }
         let rms = (squares / FFT_SIZE as f32).sqrt();
         let loudness_db = 20.0 * rms.max(1e-6).log10();
@@ -457,4 +485,47 @@ pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_a
         return JNI_FALSE;
     }
     JNI_TRUE
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_chroma(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    out: JDoubleArray,
+) -> jboolean {
+    let engine = match (handle as *mut RhythmEngine).as_mut() {
+        Some(e) => e,
+        None => return JNI_FALSE,
+    };
+    if env.get_array_length(&out).unwrap_or(0) < 12 {
+        return JNI_FALSE;
+    }
+    if env.set_double_array_region(&out, 0, &engine.chroma).is_err() {
+        return JNI_FALSE;
+    }
+    JNI_TRUE
+}
+
+#[cfg(test)]
+mod chroma_tests {
+    use super::*;
+
+    #[test]
+    fn chroma_tracks_sine_pitch_class() {
+        let mut engine = RhythmEngine::new();
+        let sample_rate = 48_000i32;
+        let freq = 440.0f64; // A4 -> 音级 9
+        let samples: Vec<f32> = (0..FFT_SIZE)
+            .map(|i| (2.0 * PI * i as f64 * freq / sample_rate as f64).sin() as f32)
+            .collect();
+        let mut out = vec![0.0f32; 60];
+        engine.analyze(&samples, sample_rate, 1000.0 / 30.0, &mut out);
+        let total: f64 = engine.chroma.iter().sum();
+        assert!(total > 0.0, "chroma should accumulate energy");
+        let peak = (0..12)
+            .max_by(|&a, &b| engine.chroma[a].partial_cmp(&engine.chroma[b]).unwrap())
+            .unwrap();
+        assert_eq!(peak, 9, "A4 should peak in pitch class A, got {peak}");
+    }
 }

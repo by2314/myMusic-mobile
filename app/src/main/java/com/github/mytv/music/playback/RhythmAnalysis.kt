@@ -3,11 +3,6 @@
 // Core DSP pipeline is implemented in Rust (native/rhythm) and called through JNI.
 package com.github.mytv.music.playback
 
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.log10
-import kotlin.math.sqrt
-
 const val RHYTHM_FFT_SIZE = 2048
 
 const val RHYTHM_BAND_COUNT = 48
@@ -23,6 +18,7 @@ object RhythmNative {
     external fun destroy(handle: Long)
     external fun reset(handle: Long)
     external fun analyze(handle: Long, samples: FloatArray, sampleRateHz: Int, dtMs: Float, out: FloatArray): Boolean
+    external fun chroma(handle: Long, out: DoubleArray): Boolean
 }
 
 data class RhythmFrame(
@@ -99,76 +95,11 @@ class RhythmAnalysis {
         )
     }
 
+    /** 累计色度能量（12 个半音），复用 analyze 那一趟 FFT；给 Automix 调性估计用。 */
+    fun readChroma(out: DoubleArray): Boolean = RhythmNative.chroma(handle, out)
+
     @Suppress("DEPRECATION")
     protected fun finalize() {
         RhythmNative.destroy(handle)
-    }
-}
-
-/** 窗口 RMS（时域、未加窗）换算成 0..1 的响度。 */
-internal fun rhythmLoudness(rms: Float): Float {
-    val db = 20f * log10(rms.coerceAtLeast(1e-6f))
-    return ((db - -42f) / (-8f - -42f)).coerceIn(0f, 1f)
-}
-
-/** In-place radix-2 FFT; retained for offline automix analysis. */
-internal class RealFft(private val size: Int = RHYTHM_FFT_SIZE) {
-    private val reversed: IntArray
-    private val cosTable = FloatArray(size / 2) { i -> cos(-2.0 * PI * i / size).toFloat() }
-    private val sinTable = FloatArray(size / 2) { i -> kotlin.math.sin(-2.0 * PI * i / size).toFloat() }
-
-    init {
-        require(size >= 2 && (size and (size - 1)) == 0) { "FFT size must be a power of two" }
-        reversed = IntArray(size)
-        var value = 0
-        for (i in 1 until size) {
-            var bit = size shr 1
-            while ((value and bit) != 0) {
-                value = value xor bit
-                bit = bit shr 1
-            }
-            value = value xor bit
-            reversed[i] = value
-        }
-    }
-
-    fun transform(real: FloatArray, imag: FloatArray) {
-        require(real.size == size && imag.size == size) { "Input arrays must match FFT size" }
-
-        for (i in 0 until size) {
-            val j = reversed[i]
-            if (j > i) {
-                real[i] = real[j].also { real[j] = real[i] }
-                imag[i] = imag[j].also { imag[j] = imag[i] }
-            }
-        }
-
-        var length = 2
-        while (length <= size) {
-            val half = length / 2
-            val tableStep = size / length
-            var base = 0
-            while (base < size) {
-                for (j in 0 until half) {
-                    val even = base + j
-                    val odd = even + half
-                    val tableIndex = j * tableStep
-                    val wr = cosTable[tableIndex]
-                    val wi = sinTable[tableIndex]
-                    val oddReal = real[odd]
-                    val oddImag = imag[odd]
-                    val productReal = oddReal * wr - oddImag * wi
-                    val productImag = oddReal * wi + oddImag * wr
-                    val evenReal = real[even]
-                    val evenImag = imag[even]
-                    real[even] = evenReal + productReal
-                    imag[even] = evenImag + productImag
-                    real[odd] = evenReal - productReal
-                    imag[odd] = evenImag - productImag
-                }
-                base += length
-            }
-            length = length shl 1
-        }
     }
 }
