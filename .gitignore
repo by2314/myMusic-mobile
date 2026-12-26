@@ -3,6 +3,7 @@
 .kotlin/
 build/
 **/build/
+native/**/target/
 .cxx/
 local.properties
 captures/

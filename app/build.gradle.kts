@@ -36,8 +36,8 @@ android {
         applicationId = "com.mytv.mymusic"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        // 新仓库 CI run_number 从低位起步；抬高下限，避免覆盖安装旧库已发的 v1.2.6(versionCode=6) 时降级。
-        versionCode = maxOf((System.getenv("VERSION_CODE") ?: "1").toInt(), 100)
+        // CI 传入 github.run_number，偏移 100 避免覆盖安装旧库已发的 v1.2.6(versionCode=6) 时降级。
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt() + 100
         versionName = appVersionName
         vectorDrawables.useSupportLibrary = true
         ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
