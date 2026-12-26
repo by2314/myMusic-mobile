@@ -4,6 +4,9 @@ use jni::JNIEnv;
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 
+mod beat;
+mod lyrics;
+
 const FFT_SIZE: usize = 2048;
 const HALF_FFT: usize = FFT_SIZE / 2;
 const BAND_COUNT: usize = 48;
