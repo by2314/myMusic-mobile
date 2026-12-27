@@ -45,11 +45,13 @@ object LxSources : LxPlayback {
     /** 同步层接这里；音源脚本随同步文件走，换设备也能直接播。 */
     fun syncStore(): LxSyncStore = SyncBridge
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .callTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
     private val engines = ConcurrentHashMap<String, EngineEntry>()
     private val engineLocks = ConcurrentHashMap<String, Mutex>()
     private val importMutex = Mutex()

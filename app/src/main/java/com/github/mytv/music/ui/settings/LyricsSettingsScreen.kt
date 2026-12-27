@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.border
@@ -443,7 +444,7 @@ internal fun LyricsSettingsScreen(
                     onCheckedChange = actions::setFloatingLyricsLocked,
                     index = 1,
                     count = 2,
-                    summary = "锁定后不能拖动或点按，触摸会穿透到下方应用；点歌词旁的小锁，或从播放页更多菜单、系统媒体卡片解锁。",
+                    summary = "锁定后歌词不挡触摸、旁边不再挂小锁；回到本页关闭开关，或从播放页菜单、系统媒体卡片解锁。",
                     enabled = state.floatingLyricsEnabled && overlayGranted,
                 )
             }
@@ -459,6 +460,69 @@ internal fun LyricsSettingsScreen(
                     count = 1,
                     summary = "根据当前封面调整当前句颜色；无封面或取色失败时使用固定色。",
                 )
+            }
+            item(key = "floatingQuickColors", contentType = "floatingQuickColors") {
+                val presets = listOf(
+                    "纯白" to 0xFFFFFFFF.toInt(),
+                    "暖黄" to 0xFFFFD54F.toInt(),
+                    "青蓝" to 0xFF4DD0E1.toInt(),
+                    "嫩绿" to 0xFF69F0AE.toInt(),
+                    "粉红" to 0xFFFF5C8A.toInt(),
+                    "橙色" to 0xFFFFAB40.toInt(),
+                    "淡紫" to 0xFFB388FF.toInt(),
+                )
+                Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text("快捷颜色", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "点一下立即换当前句颜色并关闭封面取色；配「显示背景」在亮色壁纸上更清楚",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        presets.forEach { (label, color) ->
+                            val selected = !state.floatingLyricsStyle.followCoverColor &&
+                                state.floatingLyricsStyle.textColor == color
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        actions.setFloatingLyricsStyle {
+                                            it.copy(textColor = color, followCoverColor = false)
+                                        }
+                                    }
+                                    .semantics { contentDescription = label },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(color))
+                                        .border(
+                                            width = if (selected) 3.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = Color.Black,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             item(key = "floatingStyle", contentType = "settingRow") {
                 SegmentedGroup {

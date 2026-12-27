@@ -18,29 +18,6 @@ internal fun floatingLyricsWindowFlags(locked: Boolean): Int =
 internal fun floatingLyricsWindowAlpha(locked: Boolean, maximumObscuringOpacity: Float?): Float =
     if (locked && maximumObscuringOpacity != null) maximumObscuringOpacity.coerceIn(0f, 1f) else 1f
 
-/** 锁定后解锁小锁的窗口：可点按、不抢焦点，也不把触摸穿透给下层应用。 */
-internal fun floatingLyricsUnlockChipFlags(): Int =
-    LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN
-
-/**
- * 锁定后解锁小锁的位置：贴在悬浮条左上角的上方；上方没空间时叠在条内左上角。
- * 返回小锁窗口的左上角坐标（像素）。
- */
-internal fun floatingLyricsUnlockChipPosition(
-    barX: Int,
-    barY: Int,
-    chipSize: Int,
-    screenWidth: Int,
-    screenHeight: Int,
-): FloatingLyricsPosition {
-    val maxX = (screenWidth - chipSize).coerceAtLeast(0)
-    val maxY = (screenHeight - chipSize).coerceAtLeast(0)
-    return FloatingLyricsPosition(
-        x = barX.coerceIn(0, maxX),
-        y = (barY - chipSize).coerceIn(0, maxY),
-    )
-}
-
 internal data class FloatingLyricsContent(
     val primary: String,
     val sublines: List<String>,
