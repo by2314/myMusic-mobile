@@ -77,12 +77,22 @@ class CrossfadeAudioProcessor(private val params: CrossfadeParams) : BaseAudioPr
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) return
+        val lowTarget = params.lowPassHz.coerceIn(0f, sampleRate * 0.45f)
+        val highTarget = params.highPassHz.coerceIn(0f, sampleRate * 0.45f)
+        val echoNow = params.echoMix.coerceIn(0f, 1f)
+        // 平时三个参数都是 0，整块原样拷过去，不走逐样本 biquad 和回声缓冲
+        if (lowTarget == 0f && highTarget == 0f && echoNow <= 0f &&
+            lowPassHz == 0f && highPassHz == 0f
+        ) {
+            val output = replaceOutputBuffer(size)
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
         val output = replaceOutputBuffer(size)
         inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         output.order(ByteOrder.LITTLE_ENDIAN)
 
-        val lowTarget = params.lowPassHz.coerceIn(0f, sampleRate * 0.45f)
-        val highTarget = params.highPassHz.coerceIn(0f, sampleRate * 0.45f)
         if (kotlin.math.abs(lowTarget - lowPassHz) > 1f || (lowTarget == 0f) != (lowPassHz == 0f)) {
             lowPassHz = lowTarget
             lowPass = Biquad()

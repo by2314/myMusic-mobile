@@ -45,8 +45,13 @@ class HarnessStore internal constructor(
     private val _settings = MutableStateFlow(readSettings())
     val settings: StateFlow<HarnessStoredSettings> = _settings.asStateFlow()
 
-    private val _sessions = MutableStateFlow(readSessions())
-    val sessions: StateFlow<List<HarnessSessionData>> = _sessions.asStateFlow()
+    // 会话历史只在真正进 AI 助手时才读盘解析，不拖慢启动
+    private val _sessions: MutableStateFlow<List<HarnessSessionData>> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MutableStateFlow(readSessions())
+    }
+    val sessions: StateFlow<List<HarnessSessionData>> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        _sessions.asStateFlow()
+    }
 
     private fun readSettings(): HarnessStoredSettings {
         val raw = main.getString(KEY_SETTINGS, null)

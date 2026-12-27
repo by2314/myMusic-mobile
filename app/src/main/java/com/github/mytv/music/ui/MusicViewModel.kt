@@ -909,13 +909,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** 自建歌单的封面拼贴：每个歌单取前 4 首有封面的歌；绑定的歌单把平台封面排在最前。 */
     val localPlaylistCovers: StateFlow<Map<String, List<String>>> = localPlaylists
         .map { list ->
-            list.associate { summary ->
-                val entryCovers = libraryDao.entriesOnce(summary.id).asSequence()
-                    .mapNotNull { entry -> runCatching { json.decodeFromString<Song>(entry.payload).cover }.getOrNull() }
-                    .filter { it.isNotBlank() }
-                summary.id to (listOfNotNull(summary.linkCover.takeIf { it.isNotBlank() }) + entryCovers).take(4)
+            withContext(Dispatchers.IO) {
+                list.associate { summary ->
+                    val linkCovers = listOfNotNull(summary.linkCover.takeIf { it.isNotBlank() })
+                    val needed = (4 - linkCovers.size).coerceAtLeast(0)
+                    // 拼贴只需要前 4 张封面：只查 payload 字符串、凑够就停，不反序列化整份 Song
+                    val entryCovers = if (needed == 0) emptyList() else libraryDao.entryPayloadsOnce(summary.id)
+                        .asSequence()
+                        .mapNotNull { payload ->
+                            runCatching { org.json.JSONObject(payload).optString("cover", "") }
+                                .getOrNull()?.takeIf(String::isNotBlank)
+                        }
+                        .take(needed)
+                        .toList()
+                    summary.id to linkCovers + entryCovers
+                }
             }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val state: StateFlow<MusicUiState> = combine(
@@ -999,7 +1010,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             favoriteSyncEnabled = settings.favoriteSyncEnabled,
             ai = settings.ai,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicUiState())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicUiState())
 
     private val searchEngine = AggregateSearchEngine(
         repository = app.repository,

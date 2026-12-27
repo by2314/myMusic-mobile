@@ -59,12 +59,14 @@ class SubsonicManager(
     private val database: AppDatabase? = null,
 ) {
     private val appContext = context.applicationContext
-    private val baseHttp = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(45, TimeUnit.SECONDS)
-        .build()
+    private val baseHttp: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .build()
+    }
     private val lock = Any()
     private val clients = mutableMapOf<String, SubsonicClient>()
     private val registered = mutableSetOf<String>()

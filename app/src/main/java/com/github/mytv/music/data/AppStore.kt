@@ -43,9 +43,15 @@ import com.github.mytv.music.data.local.LocalUploadDao
 import com.github.mytv.music.data.local.LocalUploadEntity
 import com.github.mytv.music.data.subsonic.SubsonicTrackDao
 import com.github.mytv.music.data.subsonic.SubsonicTrackEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -587,6 +593,8 @@ class SettingsStore(
         json.decodeFromString<Map<String, Long>>(values[libraryPlaylistLastPlayedKey] ?: "{}")
     }.getOrDefault(emptyMap()).filter { it.key.isNotBlank() && it.value > 0L }
 
+    // 设置解析（含多处 JSON 解码与 AI 密钥迁移检查）只在后台跑一次，所有订阅者共享同一份结果
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val state: Flow<AppSettings> = context.dataStore.data.map { values ->
         AppSettings(
             provider = values[providerKey] ?: "netease",
@@ -730,6 +738,8 @@ class SettingsStore(
             githubMirror = GithubMirror.fromName(values[githubMirrorKey]),
         )
     }
+        .flowOn(Dispatchers.Default)
+        .shareIn(settingsScope, SharingStarted.Eagerly, replay = 1)
 
     suspend fun provider(value: String) = context.dataStore.edit { it[providerKey] = value }
     suspend fun chartsSource(value: String) = context.dataStore.edit { it[chartsSourceKey] = value }
@@ -2155,6 +2165,8 @@ interface LibraryDao {
     fun entries(id: String): Flow<List<PlaylistEntryEntity>>
     @Query("SELECT * FROM playlist_entries WHERE playlist_id = :id ORDER BY position")
     suspend fun entriesOnce(id: String): List<PlaylistEntryEntity>
+    @Query("SELECT payload FROM playlist_entries WHERE playlist_id = :id ORDER BY position")
+    suspend fun entryPayloadsOnce(id: String): List<String>
     @Query("SELECT * FROM playlist_entries ORDER BY playlist_id, position")
     suspend fun allEntriesOnce(): List<PlaylistEntryEntity>
     @Query("SELECT playlist_id, COUNT(*) AS total FROM playlist_entries GROUP BY playlist_id")

@@ -62,6 +62,15 @@ class VolumeGainAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) return
+        // 音量 100% 且未开响度归一化、增益已稳定在 1 时整块直通，不逐样本做乘法和平滑
+        if (!VolumeNormalizationState.enabled && PlayerVolumeState.fraction == 1f &&
+            currentGain == 1f && VolumeNormalizationState.generation == lastGeneration
+        ) {
+            val output = replaceOutputBuffer(size)
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
         val output = replaceOutputBuffer(size)
         val target = targetGain()
         if (VolumeNormalizationState.generation != lastGeneration) {

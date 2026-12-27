@@ -55,6 +55,7 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
     private var historyPos = 0
 
     private var armed = false
+    private var bypassed = false
     private var fadeGain = 1f
     private var fadeStep = 0f
     private var switching = false
@@ -162,6 +163,24 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         if (frames == 0) return
         syncAnchor()
         val supported = channels in 1..2
+        // 伴唱没开、没在淡入淡出、也没接串音参考时整块直通，省掉逐样本读写环形缓冲和拷贝
+        if (supported && !armed && !switching && fadeGain >= 1f &&
+            !Karaoke.armed && Karaoke.outputTap == null
+        ) {
+            bypassed = true
+            val output = replaceOutputBuffer(inputBuffer.remaining())
+            output.put(inputBuffer)
+            output.flip()
+            totalIn += frames
+            return
+        }
+        if (bypassed) {
+            // 直通期间历史环形缓冲没更新，不能拿旧声音垫分析帧
+            bypassed = false
+            historyL.fill(0f)
+            historyR.fill(0f)
+            historyPos = 0
+        }
         if (!supported) {
             // 多声道：不处理，原样交出去
             val output = replaceOutputBuffer(inputBuffer.remaining())
