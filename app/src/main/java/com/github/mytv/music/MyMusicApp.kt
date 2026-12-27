@@ -10,6 +10,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.work.Configuration
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.size.Precision
+import okio.Path.Companion.toOkioPath
 import com.github.mytv.music.data.AppDatabase
 import com.github.mytv.music.data.AccountProfileStore
 import com.github.mytv.music.data.ListenTaskStore
@@ -58,18 +64,22 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
+class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, SingletonImageLoader.Factory {
     lateinit var repository: MusicRepository
     lateinit var settings: SettingsStore
     lateinit var subsonic: SubsonicManager
     lateinit var database: AppDatabase
-    lateinit var mediaCache: SimpleCache
-    lateinit var cacheEvictor: AdjustableLruEvictor
+    val mediaCache: SimpleCache by lazy { createMediaCache() }
+    val cacheEvictor: AdjustableLruEvictor by lazy {
+        AdjustableLruEvictor(defaultCacheLimitMb() * MB) { cacheDir.usableSpace }
+    }
     lateinit var secretStore: SecretStore
-    lateinit var equalizer: EqualizerController
-    lateinit var rhythmAnalyzer: RhythmAnalyzer
+    val equalizer: EqualizerController by lazy { EqualizerController(this, settings) }
+    val rhythmAnalyzer: RhythmAnalyzer by lazy { RhythmAnalyzer() }
     /** 切歌过渡的离线分析缓存；播放侧在主线程上同步读 [AutomixAnalysisStore.cached]。 */
-    lateinit var automixStore: com.github.mytv.music.playback.AutomixAnalysisStore
+    val automixStore: com.github.mytv.music.playback.AutomixAnalysisStore by lazy {
+        com.github.mytv.music.playback.AutomixAnalysisStore(database.dao())
+    }
     /**
      * 取音频字节用的数据源，播放和下载共用：跨协议重定向、B 站防盗链、MHub 免证书、
      * WebDAV/Subsonic 认证。下载少了任何一层，同一个 CDN 地址就会 403。
@@ -94,12 +104,12 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
         ) { streamDataSourceFactory }
     }
     lateinit var sync: SyncCoordinator
-    lateinit var update: UpdateRepository
-    lateinit var queueStore: QueueStore
+    val update: UpdateRepository by lazy { UpdateRepository(this, settings) }
+    val queueStore: QueueStore by lazy { QueueStore(this) }
     /** 「天天听歌」福利中心：听歌时长、任务领取和 VIP 天数，只存本机。 */
-    lateinit var listenTasks: ListenTaskStore
+    val listenTasks: ListenTaskStore by lazy { ListenTaskStore(this) }
     /** 平台账号资料（头像、昵称、会员等级）的本机缓存，见 AccountProfileStore。 */
-    lateinit var accountProfiles: AccountProfileStore
+    val accountProfiles: AccountProfileStore by lazy { AccountProfileStore(this) }
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val sleepTimer by lazy { SleepTimer(appScope) }
@@ -164,6 +174,26 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
      */
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
+
+    /**
+     * 全局图片加载器：内存缓存压到可用堆的 15%（默认 25%），磁盘缓存固定 256MB，
+     * 解码用 INEXACT 换更小的位图与更快的速度；目录沿用 Coil 自己的 image_cache。
+     */
+    override fun newImageLoader(context: android.content.Context): ImageLoader =
+        ImageLoader.Builder(context)
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.15)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(cacheDir, "image_cache").toOkioPath())
+                    .maxSizeBytes(256L * 1024 * 1024)
+                    .build()
+            }
+            .precision(Precision.INEXACT)
+            .build()
 
     /**
      * K 歌：本机偏好和伴奏来源调度。找伴奏版的搜索和应用内搜索页同一个聚合搜索、同一份启用平台；
@@ -255,8 +285,6 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
         }
         database = AppDatabase.create(this)
         subsonic = SubsonicManager(this, settings, appScope, database)
-        cacheEvictor = AdjustableLruEvictor(defaultCacheLimitMb() * MB) { cacheDir.usableSpace }
-        mediaCache = createMediaCache()
         // 旧版本留下的汽水边下边解文件不会自己过期，启动时按上限清一次
         appScope.launch(Dispatchers.IO) {
             SodaProvider.trimSodaCache(File(cacheDir, SodaProvider.SODA_CACHE_DIR))
@@ -286,9 +314,6 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
                 .distinctUntilChanged()
                 .collect { (url, token, enabled) -> SodaProvider.configureSigner(url, token, enabled) }
         }
-        equalizer = EqualizerController(this, settings)
-        rhythmAnalyzer = RhythmAnalyzer()
-        automixStore = com.github.mytv.music.playback.AutomixAnalysisStore(database.dao())
         sync = SyncCoordinator(
             context = this,
             db = database,
@@ -298,7 +323,6 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
             settings = settings,
             scope = appScope,
         )
-        update = UpdateRepository(this, settings)
         subsonic.onLocalChange = sync::onLocalChange
         // 本地歌的线索跟着歌单同步：建快照时从本地音乐库取，合并完写回；线索一变（换匹配、上传、删云端）就防抖同步
         sync.localRefs = localLibrary.syncRefs
@@ -312,11 +336,8 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
             localUploads.runner = com.github.mytv.music.data.local.LocalUploadWorker.runner(this, appScope)
         }
         localUploads.start()
-        // 日志导出用的设备和版本信息，启动时采一次就够
-        AppLog.captureHeader(this)
-        queueStore = QueueStore(this)
-        listenTasks = ListenTaskStore(this)
-        accountProfiles = AccountProfileStore(this)
+        // 日志导出用的设备和版本信息（会构造所有 provider），放后台采，不挡首屏
+        appScope.launch(Dispatchers.IO) { AppLog.captureHeader(this@MyMusicApp) }
         // 播放上报：开关、落盘的设备指纹、平台 Cookie 都从设置里来，
         // 和签名器一样改设置即时生效，不需要重启
         var reportDeviceIdReady = false
@@ -394,26 +415,29 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider {
                 }
             }
         }
-        val sodaProvider = NativeProviders.get(SodaProvider.SODA_PROVIDER_ID) as? SodaProvider
-        if (sodaProvider != null) {
+        // 注册播放上报（要构造 NativeProviders，放后台，不挡首屏）
+        appScope.launch(Dispatchers.IO) {
+            val sodaProvider = NativeProviders.get(SodaProvider.SODA_PROVIDER_ID) as? SodaProvider
+            if (sodaProvider != null) {
+                PlayReportHub.register(
+                    SodaPlayReporter(
+                        provider = sodaProvider,
+                        cookie = { PlayReportHub.cookie(SodaProvider.SODA_PROVIDER_ID) },
+                        deviceId = { sodaProvider.effectiveDeviceId() },
+                    ),
+                )
+            }
+            // 其余平台：有公开上报接口的才注册，咪咕 / JOOX 没有，见 README
             PlayReportHub.register(
-                SodaPlayReporter(
-                    provider = sodaProvider,
-                    cookie = { PlayReportHub.cookie(SodaProvider.SODA_PROVIDER_ID) },
-                    deviceId = { sodaProvider.effectiveDeviceId() },
+                NetEasePlayReporter(
+                    cookie = { PlayReportHub.cookie("netease") },
+                    deviceId = { NetEasePlayReporter.effectiveDeviceId() },
                 ),
             )
+            PlayReportHub.register(QQPlayReporter { PlayReportHub.cookie("qq") })
+            PlayReportHub.register(KuwoPlayReporter { PlayReportHub.cookie("kuwo") })
+            PlayReportHub.register(QianqianPlayReporter { PlayReportHub.cookie("qianqian") })
         }
-        // 其余平台：有公开上报接口的才注册，咪咕 / JOOX 没有，见 README
-        PlayReportHub.register(
-            NetEasePlayReporter(
-                cookie = { PlayReportHub.cookie("netease") },
-                deviceId = { NetEasePlayReporter.effectiveDeviceId() },
-            ),
-        )
-        PlayReportHub.register(QQPlayReporter { PlayReportHub.cookie("qq") })
-        PlayReportHub.register(KuwoPlayReporter { PlayReportHub.cookie("kuwo") })
-        PlayReportHub.register(QianqianPlayReporter { PlayReportHub.cookie("qianqian") })
         // 屏保、息屏的状态：电视上这时候「离开应用」不是用户真的走了，音乐不能停
         ScreensaverState.start(this)
         // 桌面小组件：播放、设置、收藏、亮灭屏变化时合并刷新，电视上同样启用。
