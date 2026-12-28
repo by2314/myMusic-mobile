@@ -158,14 +158,10 @@ private fun SectionContent(
                 update = update,
                 actions = actions,
                 onBack = onBack,
-                onLicenses = { onOpen(SettingsSection.Licenses) },
-                onPrivacy = { onOpen(SettingsSection.Privacy) },
                 embedded = embedded,
                 progress = { progress.value.progress },
             )
         }
-        SettingsSection.Licenses -> LicensesScreen(onBack, embedded)
-        SettingsSection.Privacy -> PrivacyScreen(onBack, embedded)
     }
 }
 

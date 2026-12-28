@@ -7,10 +7,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 应用内日志环形缓冲。只存内存，不落盘——目的是让用户能把现场导出来给我们看，
- * 尤其是播放器里那些只有真机才复现的问题（DRM 授权、取流降级之类）。
+ * 应用内日志环形缓冲。只存内存，不落盘——用于本机排查和崩溃报告。
  *
- * 用法：`AppLog.d("TAG", "消息")`，导出走 `设置 › 关于 › 导出日志`。
+ * 用法：`AppLog.d("TAG", "消息")`。
  * 别往里放 Cookie、token 这类凭证，[redact] 会把常见的几种抹掉，但新的敏感字段要自己注意。
  */
 object AppLog {
@@ -58,18 +57,9 @@ object AppLog {
 
     fun clear() = synchronized(lock) { entries.clear() }
 
-    /** 拼成可直接分享的纯文本，带头部设备信息。 */
-    fun exportText(): String = buildString {
-        if (header.isNotBlank()) {
-            append(header).append('\n')
-            append("-".repeat(header.length.coerceAtMost(80))).append('\n')
-        }
-        snapshot().forEach { append(it.format()).append('\n') }
-    }
-
 /**
  * 凭证类字段一律抹掉。Cookie / token 是用户粘进来的，日志里出现就等于泄露，
- * 而导出是要发到仓库 issue 里的，所以宁可少信息也不能带出去。
+ * 所以宁可少信息也不能带出去。
  */
 private val REDACT_MEDIA_TOKEN = Regex("""(media-user-token\s*[=:]\s*)([^;\s"',]+)""", RegexOption.IGNORE_CASE)
 private val REDACT_BEARER = Regex("""("Authorization"\s*:\s*"Bearer\s+)([^"]+)(")""")

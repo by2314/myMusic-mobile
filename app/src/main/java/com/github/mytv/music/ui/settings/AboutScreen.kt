@@ -25,10 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
@@ -75,7 +71,6 @@ import com.github.mytv.music.ui.ErrorBlock
 import com.github.mytv.music.ui.InfoNote
 import com.github.mytv.music.ui.MusicActions
 import com.github.mytv.music.ui.MusicUiState
-import com.github.mytv.music.ui.components.IconTone
 import com.github.mytv.music.data.GithubMirror
 import com.github.mytv.music.ui.components.ListRow
 import com.github.mytv.music.ui.components.LocalAppSnackbar
@@ -87,11 +82,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-private const val PROJECT_URL = "https://github.com/by2314/myMusic-mobile"
+private const val QQ_GROUP_NUMBER = "419049590"
+private const val QQ_GROUP_URL = "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$QQ_GROUP_NUMBER&card_type=group&source=qrcode"
 
 /**
  * 关于与更新：应用信息、新版本卡片（下载进度、校验、安装都在卡片里完成，要点「立即下载」才开始）、
- * 检查更新 / 隐私 / 许可 / 项目主页 / 复制诊断。
+ * 检查更新 / 问题反馈 / GitHub 镜像源 / 项目主页（QQ 群）。
  */
 @Composable
 fun AboutScreen(
@@ -99,8 +95,6 @@ fun AboutScreen(
     update: UpdateUiState,
     actions: MusicActions,
     onBack: () -> Unit,
-    onLicenses: () -> Unit,
-    onPrivacy: () -> Unit,
     embedded: Boolean = false,
     progress: () -> Float = { update.progress },
 ) {
@@ -134,6 +128,18 @@ fun AboutScreen(
         }
     }
 
+    fun openQqGroup() {
+        val intent = android.content.Intent(
+            android.content.Intent.ACTION_VIEW,
+            android.net.Uri.parse(QQ_GROUP_URL),
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(intent) }.isSuccess) return
+        scope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("QQ群号", QQ_GROUP_NUMBER)))
+            snackbar.showSnackbar("未安装 QQ，已复制 QQ 群号 $QQ_GROUP_NUMBER")
+        }
+    }
+
     val checkSummary = when {
         isChecking -> "正在检查…"
         info != null -> "有新版本 ${info.versionName}（构建 ${info.versionCode}）"
@@ -164,7 +170,7 @@ fun AboutScreen(
                 ListRow(
                     title = "检查更新",
                     index = 0,
-                    count = 8,
+                    count = 4,
                     onClick = ::check,
                     icon = Icons.Filled.Refresh,
                     summary = checkSummary,
@@ -178,7 +184,7 @@ fun AboutScreen(
                 ListRow(
                     title = "问题反馈",
                     index = 1,
-                    count = 8,
+                    count = 4,
                     onClick = {
                         if (crashReportLoaded) {
                             if (crashReport != null) showCrashReport = true
@@ -195,7 +201,7 @@ fun AboutScreen(
                 ListRow(
                     title = "GitHub 镜像源",
                     index = 2,
-                    count = 8,
+                    count = 4,
                     onClick = { showMirrorPicker = true },
                     icon = Icons.Filled.CloudDownload,
                     summary = when (state.githubMirror) {
@@ -205,75 +211,22 @@ fun AboutScreen(
                     },
                 )
                 ListRow(
-                    title = "隐私说明",
-                    index = 3,
-                    count = 8,
-                    onClick = onPrivacy,
-                    icon = Icons.Filled.PrivacyTip,
-                    summary = "哪些数据留在本机，哪些会离开",
-                )
-                ListRow(
-                    title = "开源许可",
-                    index = 4,
-                    count = 8,
-                    onClick = onLicenses,
-                    icon = Icons.Filled.Code,
-                    summary = "AGPL-3.0 · music-lib、Folia 模组、Rush、AMLL 与第三方依赖",
-                )
-                ListRow(
                     title = "项目主页",
-                    index = 5,
-                    count = 8,
-                    onClick = { openUri(PROJECT_URL) },
+                    index = 3,
+                    count = 4,
+                    onClick = { openQqGroup() },
                     icon = Icons.AutoMirrored.Filled.OpenInNew,
-                    summary = "github.com/by2314/myMusic-mobile",
-                    showChevron = false,
-                )
-                ListRow(
-                    title = "复制诊断信息",
-                    index = 6,
-                    count = 8,
-                    onClick = {
-                        scope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("myMusic 诊断信息", actions.diagnostics())))
-                            snackbar.showSnackbar("诊断信息已复制")
-                        }
-                    },
-                    icon = Icons.Filled.ContentCopy,
-                    iconTone = IconTone.Tertiary,
-                    summary = "设备、版本、启用平台和最近 ${com.github.mytv.music.AppLog.snapshot().size} 条运行日志",
-                    showChevron = false,
-                )
-                ListRow(
-                    title = "导出日志文件",
-                    index = 7,
-                    count = 8,
-                    onClick = {
-                        scope.launch { snackbar.showSnackbar(actions.exportLog()) }
-                    },
-                    icon = Icons.Filled.Share,
-                    iconTone = IconTone.Tertiary,
-                    summary = "运行日志写成文件后分享，适合条数多的时候",
+                    summary = "QQ群 $QQ_GROUP_NUMBER",
                     showChevron = false,
                 )
             }
         }
         item(key = "sodam", contentType = "creditCard") {
             Box(Modifier.padding(top = 12.dp)) {
-                SodamCredit(note = "汽水会员整曲的签名服务与协议来自 SodaM（AGPL-3.0）")
+                SodamCredit(note = "汽水会员整曲的签名服务与协议来自 SodaM")
             }
         }
-        item(key = "logNote", contentType = "infoNote") {
-            Box(Modifier.padding(top = 8.dp)) {
-                InfoNote("运行日志只记在本机内存里，最多 800 条，退出应用即清空。Cookie 和令牌在写入前就已抹掉，导出前也会再过滤一遍，但仍建议只发给可信的人。")
-            }
-        }
-        item(key = "links", contentType = "linksCard") { LinksCard(openUri) }
-        item(key = "note", contentType = "infoNote") {
-            Box(Modifier.padding(top = 16.dp)) {
-                InfoNote("Cookie、播放记录和下载文件只保存在本机。同步仅使用你选择的 Gist / Gitee 账号或 WebDAV 服务器，写入自建歌单数据；应用没有集中式服务器。")
-            }
-        }
+        item(key = "links", contentType = "linksCard") { LinksCard(::openQqGroup) }
         item(key = "footer", contentType = "footer") {
             Text(
                 "平台层 music-lib / 7cc4467b\n学习项目，请遵守各音乐平台服务条款。",
@@ -353,11 +306,11 @@ private fun GithubMirrorDialog(
 }
 
 /**
- * 项目主页二维码：本机用同一套编码器生成，不依赖外部图片服务。
- * 手机上点一下直接打开链接。
+ * QQ 群二维码：本机用同一套编码器生成，不依赖外部图片服务。
+ * 手机上点一下直接打开 QQ 群，或用手机 QQ 扫码加入。
  */
 @Composable
-private fun LinksCard(openUri: (String) -> Unit) {
+private fun LinksCard(onOpenQqGroup: () -> Unit) {
     val window = LocalAppWindow.current
     // 上限按设备给，实际尺寸跟着格子宽度收，窄屏上也不会顶出格外
     val qrSize = when {
@@ -371,9 +324,9 @@ private fun LinksCard(openUri: (String) -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(20.dp),
     ) {
-        Text("扫码访问", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("扫码加入 QQ 群", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "点按打开链接，或用手机扫二维码。",
+            "点按打开 QQ 群，或用手机 QQ 扫码加入。",
             Modifier.padding(top = 4.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -384,7 +337,7 @@ private fun LinksCard(openUri: (String) -> Unit) {
                 Modifier.widthIn(max = qrSize + 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                LinkQrCell("项目主页", "github.com/by2314/myMusic-mobile", PROJECT_URL, qrSize, Modifier.weight(1f), openUri)
+                LinkQrCell("QQ 群", "QQ群 $QQ_GROUP_NUMBER", QQ_GROUP_URL, qrSize, Modifier.weight(1f)) { onOpenQqGroup() }
             }
         }
     }
@@ -398,15 +351,14 @@ private fun LinkQrCell(
     url: String,
     qrSize: Dp,
     modifier: Modifier = Modifier,
-    openUri: (String) -> Unit,
+    onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            
-            .clickable { openUri(url) }
+            .clickable(onClick = onClick)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -458,7 +410,7 @@ private fun AppHeader(versionName: String, versionCode: Long) {
         }
         Text("myMusic", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "版本 ${versionName.ifBlank { "1.0" }}（构建 $versionCode） · AGPL-3.0",
+            "版本 ${versionName.ifBlank { "1.0" }}（构建 $versionCode）",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

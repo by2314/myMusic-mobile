@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Swipe
@@ -71,7 +70,7 @@ import com.github.mytv.music.ui.components.SegmentGap
 import com.github.mytv.music.ui.components.segmentShape
 import kotlinx.coroutines.launch
 
-/** 设置分区。“开源许可 / 隐私说明”挂在“关于与更新”下面，双栏时左栏仍高亮“关于与更新”。 */
+/** 设置分区。 */
 internal enum class SettingsSection(
     val route: String,
     val title: String,
@@ -97,13 +96,10 @@ internal enum class SettingsSection(
     Sync("settings/sync", "音乐库同步", "自建歌单的云端同步", Icons.Filled.Cloud, IconTone.Secondary),
     LocalMusic("settings/local", "本地音乐", "扫描范围、封面歌词匹配与上传", Icons.Filled.AudioFile, IconTone.Secondary),
     Storage("settings/storage", "存储", "缓存、下载与占用", Icons.Filled.Storage, IconTone.Tertiary),
-    About("settings/about", "关于与更新", "版本、更新、许可与隐私", Icons.Filled.Info, IconTone.Tertiary),
-    Licenses("settings/licenses", "开源许可", "应用、上游库与第三方依赖", Icons.Filled.Code, IconTone.Tertiary),
-    Privacy("settings/privacy", "隐私说明", "哪些数据留在本机，哪些会离开", Icons.Filled.PrivacyTip, IconTone.Tertiary),
+    About("settings/about", "关于与更新", "版本、更新与 QQ 群", Icons.Filled.Info, IconTone.Tertiary),
     ;
 
     val parent: SettingsSection? get() = when (this) {
-        Licenses, Privacy -> About
         LxSources -> Sources
         Subsonic, FavoriteSync -> Accounts
         else -> null
@@ -270,7 +266,7 @@ internal fun SodamCredit(modifier: Modifier = Modifier, logoSize: Dp = 44.dp, no
         Column(Modifier.weight(1f)) {
             Text("Powered by SodaM", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                note ?: "汽水会员整曲的签名服务与协议来自 SodaM（AGPL-3.0）",
+                note ?: "汽水会员整曲的签名服务与协议来自 SodaM",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

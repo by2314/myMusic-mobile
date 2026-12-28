@@ -515,9 +515,6 @@ class MusicActions(private val model: MusicViewModel) {
     fun setEqBand(index: Int, db: Float) = model.setEqualizerBand(index, db)
     fun resetEq() = model.resetEqualizer()
     fun saveEqCustom() = model.saveEqualizerCustom()
-
-    fun diagnostics(): String = model.diagnostics()
-    fun exportLog(): String = model.exportLog()
 }
 
 /** “正在播放”入口点按后去哪，读屏和 onClickLabel 用。 */
