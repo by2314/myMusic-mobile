@@ -1,5 +1,6 @@
 package com.github.mytv.music.playback.karaoke
 
+import com.github.mytv.music.playback.RhythmNative
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -22,15 +23,8 @@ internal class CenterExtractor(val n: Int, rate: Int) {
 
     /** sqrt-sine：分析、合成各乘一次，50% 重叠相加正好还原。 */
     val window = FloatArray(n) { sin(PI * (it + 0.5) / n).toFloat() }
-    private val fft = Fft(n)
-    private val specRe = FloatArray(n)
-    private val specIm = FloatArray(n)
-    private val centerRe = FloatArray(n)
-    private val centerIm = FloatArray(n)
-    private val alphaSmooth = FloatArray(n / 2 + 1)
-    private val binLo = ceil(LOW_HZ * n / rate).toInt().coerceIn(1, n / 2)
-    private val detectLo = ceil(DETECT_LOW_HZ * n / rate).toInt().coerceAtLeast(1)
-    private val detectHi = floor(DETECT_HIGH_HZ * n / rate).toInt().coerceAtMost(n / 2 - 1)
+    private val handle = RhythmNative.centerCreate(n, rate).also { check(it != 0L) { "Rust center extractor init failed" } }
+    private val metrics = DoubleArray(2)
 
     /** 上一帧 120Hz–8kHz 里的中、侧能量：判断单声道用（和掩码的范围无关）。 */
     var mid = 0.0
@@ -39,59 +33,16 @@ internal class CenterExtractor(val n: Int, rate: Int) {
         private set
 
     fun reset() {
-        alphaSmooth.fill(0f)
+        RhythmNative.centerReset(handle)
     }
 
     /** 一帧（[n] 个未加窗的样本）估中置成分，合成后叠进 [ola]（已乘合成窗）。 */
     fun analyze(frameL: FloatArray, frameR: FloatArray, ola: FloatArray) {
-        for (m in 0 until n) {
-            val w = window[m]
-            specRe[m] = frameL[m] * w
-            specIm[m] = frameR[m] * w
+        check(RhythmNative.centerAnalyze(handle, frameL, frameR, ola, metrics)) {
+            "Rust center extraction failed"
         }
-        fft.transform(specRe, specIm)
-        centerRe.fill(0f)
-        centerIm.fill(0f)
-        var midSum = 0.0
-        var sideSum = 0.0
-        val half = n / 2
-        for (k in 0..half) {
-            val nk = (n - k) % n
-            val zr = specRe[k]
-            val zi = specIm[k]
-            val cr = specRe[nk]
-            val ci = -specIm[nk]
-            // 左右两路实信号打包成一次复数 FFT 后拆开
-            val lr = (zr + cr) * 0.5f
-            val li = (zi + ci) * 0.5f
-            val rr = (zi - ci) * 0.5f
-            val ri = -(zr - cr) * 0.5f
-            val sr = lr + rr
-            val si = li + ri
-            if (k in detectLo..detectHi) {
-                val dr = lr - rr
-                val di = li - ri
-                midSum += (sr * sr + si * si).toDouble()
-                sideSum += (dr * dr + di * di).toDouble()
-            }
-            if (k < binLo) continue
-            val alpha = alphaSmooth[k] * ALPHA_MEMORY + centerWeight(lr, li, rr, ri) * (1f - ALPHA_MEMORY)
-            alphaSmooth[k] = alpha
-            val weight = alpha * edgeTaper(k)
-            val cRe = sr * weight
-            val cIm = si * weight
-            centerRe[k] = cRe
-            centerIm[k] = cIm
-            if (k in 1 until half) {
-                centerRe[n - k] = cRe
-                centerIm[n - k] = -cIm
-            }
-        }
-        fft.transform(centerRe, centerIm, inverse = true)
-        val scale = 1f / n
-        for (m in 0 until n) ola[m] += centerRe[m] * scale * window[m]
-        mid = midSum
-        side = sideSum
+        mid = metrics[0]
+        side = metrics[1]
     }
 
     /**
@@ -133,10 +84,9 @@ internal class CenterExtractor(val n: Int, rate: Int) {
         return true
     }
 
-    /** 掩码从 [LOW_HZ] 起用几个频点慢慢升满，避免频域上一刀切带来的帧内振铃。 */
-    private fun edgeTaper(k: Int): Float {
-        val fromLow = k - binLo
-        return if (fromLow >= EDGE_BINS) 1f else (fromLow + 1f) / (EDGE_BINS + 1f)
+    @Suppress("DEPRECATION")
+    protected fun finalize() {
+        RhythmNative.centerDestroy(handle)
     }
 
     companion object {

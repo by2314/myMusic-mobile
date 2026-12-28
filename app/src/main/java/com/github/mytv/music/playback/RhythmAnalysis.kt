@@ -63,6 +63,16 @@ object RhythmNative {
         highPassHz: Float,
         echoMix: Float,
     ): Boolean
+    external fun centerCreate(n: Int, rate: Int): Long
+    external fun centerDestroy(handle: Long)
+    external fun centerReset(handle: Long)
+    external fun centerAnalyze(
+        handle: Long,
+        frameL: FloatArray,
+        frameR: FloatArray,
+        ola: FloatArray,
+        out: DoubleArray,
+    ): Boolean
 }
 
 data class RhythmFrame(

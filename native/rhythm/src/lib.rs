@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 
 mod automix;
 mod beat;
+mod center;
 mod gain;
 mod lyrics;
 mod pipeline;
