@@ -72,8 +72,7 @@ object KaraokePrefs {
     val state: StateFlow<KaraokeSettings> = mutable.asStateFlow()
 
     fun init(context: Context) {
-        val appContext = context.applicationContext
-        val sp = appContext.getSharedPreferences("karaoke", Context.MODE_PRIVATE)
+        val sp = context.getSharedPreferences("karaoke", Context.MODE_PRIVATE)
         prefs = sp
         mutable.value = KaraokeSettings(
             preferInstrumental = sp.getBoolean("prefer_instrumental", true),

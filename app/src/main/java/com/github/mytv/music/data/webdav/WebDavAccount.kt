@@ -106,23 +106,9 @@ data class WebDavAccountInfo(
  * 这时断开同步只解除同步绑定，不删账号；要删在本地音乐设置里单独删。
  */
 class WebDavAccountStore(context: Context, private val secrets: SecretStore) {
-    private val appContext = context.applicationContext
-    private val preferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        appContext.getSharedPreferences("mymusic_webdav", Context.MODE_PRIVATE)
-    }
-    // 账号信息在后台读盘，避免冷启动主线程碰 SharedPreferences / SecretStore
-    private val _info = MutableStateFlow<WebDavAccountInfo?>(null)
+    private val preferences = context.getSharedPreferences("mymusic_webdav", Context.MODE_PRIVATE)
+    private val _info = MutableStateFlow(readInfo())
     val info: StateFlow<WebDavAccountInfo?> = _info.asStateFlow()
-
-    init {
-        Thread({
-            val loaded = synchronized(this) { readInfo() }
-            if (loaded != null) _info.compareAndSet(null, loaded)
-        }, "webdav-prefs").apply {
-            isDaemon = true
-            start()
-        }
-    }
 
     /**
      * 每次保存、清除都加一。只改密码时 [info] 前后相等、不会发新值，用账号的地方
@@ -180,7 +166,6 @@ class WebDavAccountStore(context: Context, private val secrets: SecretStore) {
         _revision.value += 1
     }
 
-    @Synchronized
     private fun readInfo(): WebDavAccountInfo? {
         val url = preferences.getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: return null
         return WebDavAccountInfo(
