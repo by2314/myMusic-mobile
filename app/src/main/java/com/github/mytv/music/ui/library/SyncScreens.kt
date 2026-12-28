@@ -133,13 +133,6 @@ fun SyncCenterScreen(
     var exportPlaylistsOpen by rememberSaveable { mutableStateOf(false) }
     val exportFile = rememberExportLauncher(actions)
     val importFile = rememberImportLauncher(actions)
-    // 电视上装了文件管理器时「从文件导入」会拉起它；另给一条扫码从手机传的路（和“新建”菜单一致）
-    val context = LocalContext.current
-    val phoneImport = false && remember(context) {
-        hasRealActivity(context, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"))
-    }
-    var phoneFileOpen by remember { mutableStateOf(false) }
-    if (phoneFileOpen) TvFileUploadHost(actions, onDismiss = { phoneFileOpen = false })
     val primaryFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { actions.syncIfStaleOnScreen() }
     // 嵌在设置右栏时焦点留在左侧列表，不抢
@@ -243,7 +236,7 @@ fun SyncCenterScreen(
             }
         }
         item(key = "backupHead", contentType = "header") { SectionLabel("备份") }
-        val backupCount = if (phoneImport) 4 else 3
+        val backupCount = 3
         item(key = "exportPlaylists", contentType = "row") {
             ListRow(
                 title = "导出歌单…",
@@ -276,19 +269,6 @@ fun SyncCenterScreen(
                 iconTone = IconTone.Tertiary,
                 summary = "认得本应用歌单、整库备份和洛雪 .lxmc",
             )
-        }
-        if (phoneImport) {
-            item(key = "importPhone", contentType = "row") {
-                ListRow(
-                    title = "用手机传文件",
-                    index = 3,
-                    count = backupCount,
-                    onClick = { phoneFileOpen = true },
-                    icon = Icons.Filled.PhoneAndroid,
-                    iconTone = IconTone.Tertiary,
-                    summary = "电视上的文件管理器打不开时，扫码从手机上传歌单文件",
-                )
-            }
         }
         item(key = "providerHead", contentType = "header") { SectionLabel("同步位置") }
         syncLocations.forEachIndexed { index, (id, label) ->
@@ -351,7 +331,7 @@ fun SyncCenterScreen(
             settings()
         }
         window.twoPane -> PageScaffold(title = "音乐库同步", subtitle = syncHeadline(sync), onBack = onBack) { padding ->
-            TwoColumns(padding, if (false) 420.dp else 400.dp, status, settings)
+            TwoColumns(padding, 400.dp, status, settings)
         }
         else -> PageScaffold(title = "音乐库同步", subtitle = syncHeadline(sync), onBack = onBack) { padding ->
             LazyColumn(

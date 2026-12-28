@@ -66,7 +66,6 @@ fun AddToPlaylistSheet(
     val playlists by actions.localPlaylists.collectAsState()
     val containing by remember(song.key) { actions.playlistsContaining(song) }.collectAsState(initial = null)
     val access by actions.boundAccess.collectAsState()
-    val tv = false
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val harness = rememberHarnessRuntime()
@@ -149,7 +148,7 @@ fun AddToPlaylistSheet(
                 message = text,
                 actionLabel = if (undo != null) "撤销" else null,
                 // 电视上要走到“撤销”得按几下方向键，多留一会儿
-                duration = if (tv) SnackbarDuration.Long else SnackbarDuration.Short,
+                duration = SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) undo?.invoke()
         }

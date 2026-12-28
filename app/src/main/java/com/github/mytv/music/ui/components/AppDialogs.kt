@@ -97,26 +97,12 @@ fun AppDropdownMenu(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val tv = false
     val menuFocus = remember { FocusRequester() }
     // 电视：菜单是独立的 Popup 窗口，打开后里面没有焦点目标，遥控器方向键和确认键落不到菜单项上。
     // 把请求器挂在菜单容器（焦点组）上，打开后落到第一项；和对话框一样要等窗口拿到输入焦点，会被静默拒绝，按帧重试。
-    val focusModifier = if (tv) modifier.focusRequester(menuFocus).focusGroup() else modifier
+    val focusModifier = modifier
     val focusManager = LocalFocusManager.current
     var wasExpanded by remember { mutableStateOf(false) }
-    if (tv) {
-        LaunchedEffect(expanded) {
-            if (expanded) {
-                wasExpanded = true
-                // 弹窗拿走输入焦点后主窗口不会自动清掉自己的焦点，背后的触发按钮还会继续画焦点框
-                focusManager.clearFocus(force = true)
-                menuFocus.requestFocusWithRetry(timeoutMs = 1_000L)
-            } else if (wasExpanded) {
-                wasExpanded = false
-                restoreFocus?.requestFocusWithRetry()
-            }
-        }
-    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,

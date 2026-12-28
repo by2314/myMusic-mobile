@@ -96,17 +96,6 @@ internal fun TuneSheet(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (false) {
-                ListRow(
-                    title = "伴奏来源",
-                    index = 0,
-                    count = 1,
-                    onClick = onSource,
-                    modifier = Modifier.focusRequester(first),
-                    icon = Icons.Filled.MusicNote,
-                    value = sourceName(karaoke.active),
-                )
-            }
             ListRow(
                 title = "使用引导",
                 index = 0,
@@ -215,7 +204,6 @@ internal fun TuneSheet(
                 )
             }
         }
-        if (false) TvDefaultFocus(first)
     }
 }
 
@@ -282,7 +270,7 @@ private fun MicCard(mic: MicEngine, on: Boolean, gain: Float, modifier: Modifier
             // 遥控器一下 ±5%：M3 滑块自己的一步只有 1%，取整到 5% 后等于没动
             modifier = modifier
                 .fillMaxWidth()
-                .then(if (false) Modifier else Modifier)
+                .then(Modifier)
                 
                 .semantics { contentDescription = "话筒音量" },
         )

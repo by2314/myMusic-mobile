@@ -148,14 +148,9 @@ fun ChartsScreen(
     val sources = state.sources { it.topLists || it.hotSongs }
     var target by remember { mutableStateOf<SongAction?>(null) }
     val onMore: (Song, List<Song>) -> Unit = { song, queue -> target = SongAction(song, queue) }
-    if (false) {
-        // 电视榜单首页是卡片流，没有歌曲行；批量选择在榜单详情页（CollectionScreen）里
-        TvCharts(charts, sources, actions, recommended, history)
-    } else {
         val selection = remember { SelectionState() }
-        SelectionPredictiveBack(selection)
-        PhoneCharts(state, charts, sources, actions, onMore, selection, playlists)
-    }
+    SelectionPredictiveBack(selection)
+    PhoneCharts(state, charts, sources, actions, onMore, selection, playlists)
     target?.let { SongActionsSheet(it, favorites, playlists, actions, onDismiss = { target = null }) }
 }
 
@@ -1095,7 +1090,6 @@ internal fun DiscoverCard(
     onFocused: () -> Unit = {},
     spokenTitle: String = "",
 ) {
-    val tv = false
     Column(
         modifier
             
@@ -1114,9 +1108,9 @@ internal fun DiscoverCard(
             Modifier
                 .padding(top = 8.dp, start = 2.dp, end = 2.dp)
                 .then(if (spokenTitle.isNotBlank()) Modifier.semantics { contentDescription = spokenTitle } else Modifier),
-            style = if (tv) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            maxLines = if (tv) 1 else 2,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (subtitle.isNotBlank()) {
@@ -1227,8 +1221,8 @@ internal fun DiscoverErrorState(
 /** 电视默认焦点：等一帧让懒加载的项排好版再请求，未挂上时在 2 秒内继续重试。 */
 @Composable
 internal fun TvDefaultFocus(requester: FocusRequester, key: Any? = Unit) {
-    if (true) return
-    LaunchedEffect(key) { requester.requestFocusWithRetry() }
+        return
+        LaunchedEffect(key) { requester.requestFocusWithRetry() }
 }
 
 /**

@@ -32,9 +32,8 @@ internal val StageSpectrumStyle.spectrumLabel: String
     }
 
 /** 矮横屏少占一点，常规屏幕和电视给频谱足够成为底部舞台的高度。 */
-internal fun spectrumStageHeight(heightDp: Int, tv: Boolean): Dp = when {
+internal fun spectrumStageHeight(heightDp: Int): Dp = when {
     heightDp < 420 -> 84.dp
-    tv -> 148.dp
     heightDp >= 600 -> 132.dp
     else -> 112.dp
 }

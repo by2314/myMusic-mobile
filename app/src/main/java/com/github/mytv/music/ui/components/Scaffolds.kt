@@ -60,16 +60,6 @@ fun PageScaffold(
 ) {
     val window = LocalAppWindow.current
     val overlay = LocalOverlayPadding.current
-    if (false) {
-        Column(modifier.fillMaxSize().semantics { paneTitle = title }) {
-            TvPageHeader(title, subtitle, onBack, actions, backFocus)
-            belowHeader()
-            Box(Modifier.weight(1f)) {
-                content(PaddingValues(bottom = 48.dp))
-            }
-        }
-        return
-    }
     val scroll = if (large) {
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     } else {

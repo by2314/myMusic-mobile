@@ -110,11 +110,9 @@ internal fun wallBackStep(
     focusInCard: Boolean,
     grownIsOther: Boolean,
     hasFocus: Boolean,
-    isTv: Boolean,
 ): WallBackStep = when {
     drifting -> WallBackStep.Wake
     focusInCard -> WallBackStep.ReturnFocus
-    isTv && grownIsOther -> WallBackStep.Collapse
     hasFocus -> WallBackStep.ClearFocus
     else -> WallBackStep.Leave
 }

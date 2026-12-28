@@ -489,7 +489,6 @@ internal fun AmllIsolationBackground(ctx: LyricStageContext, modifier: Modifier 
     val tick = remember { mutableIntStateOf(0) }
     val generation = remember { mutableIntStateOf(0) }
     val shownCover = remember { arrayOfNulls<String>(1) }
-    val tv = ctx.display.tv
     val cover = ctx.song.cover
     SideEffect {
         if (renderer.options.lightWave != options.lightWave || renderer.options.dithering != options.dithering) {
@@ -520,12 +519,12 @@ internal fun AmllIsolationBackground(ctx: LyricStageContext, modifier: Modifier 
         tick.intValue++
     }
     val flowing = !ctx.paused.value && !ctx.display.reduceMotion
-    LaunchedEffect(renderer, flowing, tv, generation.intValue) {
+    LaunchedEffect(renderer, flowing, generation.intValue) {
         if (!flowing && renderer.settled) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val done = withFrameNanos { now ->
-                if (!(if (tv) TvFrameGate else gate).due(now)) return@withFrameNanos false
+                if (!(gate).due(now)) return@withFrameNanos false
                 val deltaMs = ((now - last) / 1e6).coerceIn(0.0, MAX_FRAME_DELTA_MS)
                 last = now
                 renderer.advance(deltaMs, flowing)

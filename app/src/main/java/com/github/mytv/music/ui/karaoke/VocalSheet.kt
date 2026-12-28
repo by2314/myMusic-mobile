@@ -227,7 +227,6 @@ fun VocalSheet(song: Song, onDismiss: () -> Unit, showStageButton: Boolean = tru
                 }
             }
         }
-        if (false) TvDefaultFocus(sliderFocus)
     }
     when (dialog) {
         SourceDialog.Install -> ConfirmDialog(
@@ -291,7 +290,7 @@ private fun VocalCard(state: KaraokeState, focus: FocusRequester? = null) {
             modifier = Modifier
                 .then(if (focus != null && !state.direct) Modifier.focusRequester(focus) else Modifier)
                 .fillMaxWidth()
-                .then(if (false) Modifier else Modifier)
+                .then(Modifier)
                 
                 .semantics { contentDescription = "人声比例" },
         )

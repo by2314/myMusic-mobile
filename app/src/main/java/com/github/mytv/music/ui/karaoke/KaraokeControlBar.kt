@@ -163,7 +163,6 @@ internal fun StageTransport(c: StageControls, size: TransportGroupSize) {
         trailIcon = Icons.Filled.SkipNext,
         trailLabel = "切歌",
     )
-    if (false) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /** 工具栏：升降调（不是原调时染主色）、录音（录音中变红）、调音。 */

@@ -79,7 +79,6 @@ import com.github.mytv.music.ui.components.segmentShape
 @Composable
 fun PlatformImportSheet(state: PlatformImportUi, actions: MusicActions) {
     if (!state.open) return
-    val tv = false
     val tagline = if (state.providerName.isBlank()) "" else "已登录${state.providerName}"
     var confirmLeave by remember { mutableStateOf(false) }
     // 导入中下滑、点外面、按返回都先问一句：已经写进去的照留，剩下的取消
@@ -121,7 +120,7 @@ fun PlatformImportSheet(state: PlatformImportUi, actions: MusicActions) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            else -> PlatformImportBody(state, actions, tv)
+            else -> PlatformImportBody(state, actions)
         }
     }
     if (confirmLeave) {
@@ -150,7 +149,7 @@ fun PlatformImportSheet(state: PlatformImportUi, actions: MusicActions) {
 }
 
 @Composable
-private fun ColumnScope.PlatformImportBody(state: PlatformImportUi, actions: MusicActions, tv: Boolean) {
+private fun ColumnScope.PlatformImportBody(state: PlatformImportUi, actions: MusicActions) {
     val selectable = remember(state.playlists, state.boundIds) {
         state.playlists.filter { it.id !in state.boundIds }
     }
@@ -173,9 +172,6 @@ private fun ColumnScope.PlatformImportBody(state: PlatformImportUi, actions: Mus
         (selectable.firstOrNull() ?: state.playlists.first()).id
     }
     val defaultFocus = remember { FocusRequester() }
-    if (tv) {
-        LaunchedEffect(Unit) { defaultFocus.requestFocusWithRetry(timeoutMs = 1_000L) }
-    }
     val hasSearch = state.playlists.size > IMPORT_LIST_SEARCH_THRESHOLD
     Column(
         Modifier
@@ -228,7 +224,6 @@ private fun ColumnScope.PlatformImportBody(state: PlatformImportUi, actions: Mus
                 selected = if (allShownSelected) selected - ids else selected + ids
             },
             enabled = applying == null && shownSelectable.isNotEmpty(),
-            tv = tv,
         )
         if (shown.isEmpty()) {
             Text(
@@ -252,8 +247,7 @@ private fun ColumnScope.PlatformImportBody(state: PlatformImportUi, actions: Mus
                     index = index,
                     count = shown.size,
                     enabled = applying == null && !bound,
-                    tv = tv,
-                    modifier = if (playlist.id == defaultFocusId) Modifier.focusRequester(defaultFocus) else Modifier,
+                            modifier = if (playlist.id == defaultFocusId) Modifier.focusRequester(defaultFocus) else Modifier,
                     onToggle = {
                         selected = if (checked) selected - playlist.id else selected + playlist.id
                     },
@@ -311,7 +305,6 @@ private fun PlatformImportRow(
     index: Int,
     count: Int,
     enabled: Boolean,
-    tv: Boolean,
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
@@ -329,7 +322,6 @@ private fun PlatformImportRow(
                 when {
                     enabled -> Modifier.clickable(onClick = onToggle)
                     // 电视靠焦点滚动列表：勾不了的行也要能停，不然整片被跳过，下面的歌单也滚不出来
-                    tv -> Modifier.focusable()
                     else -> Modifier
                 },
             )

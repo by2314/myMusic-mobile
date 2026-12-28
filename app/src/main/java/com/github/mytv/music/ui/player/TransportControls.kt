@@ -318,7 +318,7 @@ private fun GroupSegment(
  */
 @Composable
 private fun Modifier.tvAccentFocusRing(shape: Shape, scale: Float): Modifier {
-    if (true) return this
+    return this
     return this then AccentFocusElement(
         shape = shape,
         scale = scale,

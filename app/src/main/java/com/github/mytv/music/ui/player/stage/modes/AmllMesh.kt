@@ -824,7 +824,6 @@ internal fun AmllMeshBackground(ctx: LyricStageContext, modifier: Modifier = Mod
     val tick = remember { mutableIntStateOf(0) }
     val generation = remember { mutableIntStateOf(0) }
     val reduceMotion = ctx.display.reduceMotion
-    val tv = ctx.display.tv
     val cover = ctx.song.cover
     val reduce by rememberUpdatedState(reduceMotion)
     LaunchedEffect(cover) {
@@ -836,12 +835,11 @@ internal fun AmllMeshBackground(ctx: LyricStageContext, modifier: Modifier = Mod
     val playing = !ctx.paused.value
     val audio = ctx.audio
     val flowing = playing && !reduceMotion
-    LaunchedEffect(renderer, flowing, tv, generation.intValue) {
+    LaunchedEffect(renderer, flowing, generation.intValue) {
         if ((!flowing && renderer.settled) || renderer.empty) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val done = withFrameNanos { now ->
-                if (tv && !TvFrameGate.due(now)) return@withFrameNanos false
                 val deltaMs = ((now - last) / 1e6).coerceIn(0.0, 100.0)
                 last = now
                 renderer.volume = if (audio != null && flowing) audio.bass.coerceIn(0f, 1f) / 10.0 else 0.0
@@ -852,7 +850,7 @@ internal fun AmllMeshBackground(ctx: LyricStageContext, modifier: Modifier = Mod
             if (done) break
         }
     }
-    val downscale = if (tv) 4 else 2
+    val downscale = 2
     Box(modifier.fillMaxSize().clipToBounds()) {
         Spacer(
             Modifier

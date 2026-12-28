@@ -156,7 +156,6 @@ internal fun ExportSheet(ids: List<String>?, actions: MusicActions, onDismiss: (
     val loaded = preview?.takeIf { current != null }
     // 「保存到文件」没有系统文件选择器（电视）：同一个面板换成扫码下载
     var download by remember { mutableStateOf<ExportFile?>(null) }
-    val tv = false
     AdaptiveSheet(
         onDismiss = onDismiss,
         title = when {
@@ -167,7 +166,7 @@ internal fun ExportSheet(ids: List<String>?, actions: MusicActions, onDismiss: (
             else -> "导出 ${loaded.lists.size} 个歌单"
         },
         subtitle = when {
-            download != null -> if (tv) "这台电视没有系统文件选择器" else "这台设备没有系统文件选择器"
+            download != null -> "这台设备没有系统文件选择器"
             current == null -> "挑几个歌单导出成一个文件，可以发给别人"
             else -> "myMusic 歌单文件 · 不包含平台账号和 Cookie"
         },
@@ -205,7 +204,6 @@ private fun ColumnScope.ExportPickStep(
 ) {
     val playlists by actions.localPlaylists.collectAsState()
     val favorites by actions.favorites.collectAsState()
-    val tv = false
     val rows = remember(playlists, favorites.size) {
         listOf(PickRow(ExportList.FAVORITES_ID, ExportList.FAVORITES_NAME, favorites.size, "", favorite = true)) +
             playlists.map { PickRow(it.id, it.name, it.trackCount, if (it.bound) it.linkProvider else "") }
@@ -213,7 +211,7 @@ private fun ColumnScope.ExportPickStep(
     val chosen = selection.toSet()
     val allIds = rows.map { it.id }
     val listState = rememberLazyListState()
-    val firstRowFocus = Modifier.sheetDefaultFocus(tv)
+    val firstRowFocus = Modifier.sheetDefaultFocus(false)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -285,7 +283,6 @@ private fun ColumnScope.ExportConfirmStep(
     onNoPicker: (ExportFile) -> Unit,
 ) {
     val context = LocalContext.current
-    val tv = false
     val close = LocalSheetClose.current
     // 电视多半没有能接收文件的应用，没有就不出「分享」；系统占位应用不算
     val canShare = remember(context) { hasRealActivity(context, Intent(Intent.ACTION_SEND).setType(PLAYLIST_FILE_MIME)) }
@@ -310,7 +307,7 @@ private fun ColumnScope.ExportConfirmStep(
             close()
         }
     }
-    val saveFocus = Modifier.sheetDefaultFocus(tv && preview != null, preview != null)
+    val saveFocus = Modifier.sheetDefaultFocus(false, preview != null)
     Column(
         Modifier
             .fillMaxWidth()
@@ -451,12 +448,11 @@ internal fun ImportPreviewSheet(transfer: TransferUi, actions: MusicActions) {
     }
     AdaptiveSheet(onDismiss = actions::dismissImport, title = "从文件导入", subtitle = subtitle) {
         if (plan == null) {
-            val tv = false
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AppLoading(text = reading?.step ?: "正在读取…")
                 TextButton(
                     onClick = actions::dismissImport,
-                    modifier = Modifier.sheetDefaultFocus(tv),
+                    modifier = Modifier.sheetDefaultFocus(false),
                 ) { Text("取消") }
             }
         } else {
@@ -468,7 +464,6 @@ internal fun ImportPreviewSheet(transfer: TransferUi, actions: MusicActions) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.ImportPreviewBody(plan: ImportPlan, applying: Boolean, actions: MusicActions) {
-    val tv = false
     val hasSameName = plan.lists.any { plan.sameName[it.sourceId]?.bound == false && it.fixed != LxFixed.Love }
     var merge by remember(plan) { mutableStateOf(true) }
     var overridden by remember(plan) { mutableStateOf(emptySet<String>()) }
@@ -481,8 +476,7 @@ private fun ColumnScope.ImportPreviewBody(plan: ImportPlan, applying: Boolean, a
         else plan.lists.filter { it.name.contains(filter.trim(), ignoreCase = true) }
     }
     val hasSearch = plan.lists.size > IMPORT_LIST_SEARCH_THRESHOLD
-    val firstImportable = shown.indexOfFirst { it.importable > 0 }
-    Column(
+        Column(
         Modifier
             .fillMaxWidth()
             .weight(1f, fill = false)
@@ -526,7 +520,6 @@ private fun ColumnScope.ImportPreviewBody(plan: ImportPlan, applying: Boolean, a
                 }
             },
             enabled = !applying && shown.isNotEmpty(),
-            tv = tv,
         )
         if (shown.isEmpty()) {
             Text(
@@ -546,7 +539,7 @@ private fun ColumnScope.ImportPreviewBody(plan: ImportPlan, applying: Boolean, a
                     index = index,
                     count = shown.size,
                     enabled = !applying,
-                    modifier = if (index == firstImportable && tv) Modifier.sheetDefaultFocus(tv) else Modifier,
+                    modifier = Modifier,
                     onToggle = { choices = choices + (list.sourceId to choice.copy(include = !choice.include)) },
                     onTarget = { target ->
                         choices = choices + (list.sourceId to choice.copy(target = target))
@@ -783,23 +776,22 @@ internal fun TvFileUploadHost(actions: MusicActions, onDismiss: () -> Unit) {
         val start = receivedAt ?: return@LaunchedEffect
         val transfer = currentActions.transfer
         transfer.first { it !is TransferUi.Idle }
-        server?.setStatus(TransferPhase.Received, "在电视上勾选要导入的歌单，再按「导入」")
+        server?.setStatus(TransferPhase.Received, "在这台设备上勾选要导入的歌单，再按「导入」")
         transfer.first { it is TransferUi.Idle }
         val imported = currentActions.importDone.value > start
         server?.setStatus(
             if (imported) TransferPhase.Done else TransferPhase.Error,
-            if (imported) "歌单已经加到电视上了" else "电视上取消了，或者文件读不出来（电视上有提示）",
+            if (imported) "歌单已经加到设备上了" else "这台设备上取消了，或者文件读不出来（屏幕上会有提示）",
         )
         // 网页每 2 秒问一次，留够时间让它看到结果
         delay(6_000)
         currentDismiss()
     }
     if (receivedAt != null) return
-    val tv = false
     AdaptiveSheet(
         onDismiss = onDismiss,
         title = "从文件导入",
-        subtitle = if (tv) "这台电视没有系统文件选择器" else "这台设备没有系统文件选择器",
+        subtitle = "这台设备没有系统文件选择器",
     ) {
         FileTransferBody(TransferMode.Upload, session, onRegenerate = { generation++ })
     }
@@ -817,7 +809,6 @@ private fun ColumnScope.FileDownloadBody(file: ExportFile) {
 /** 照稿子 tvFilesHTML：二维码 → 两行说明 → 同一网络提示 → 附近的设备权限（Android 17）→「关闭」。 */
 @Composable
 private fun ColumnScope.FileTransferBody(mode: TransferMode, session: FileTransferSession, onRegenerate: () -> Unit) {
-    val tv = false
     val close = LocalSheetClose.current
     val upload = mode is TransferMode.Upload
     // 电视面板只有 540dp 高、手机横屏也矮：二维码跟着缩（最小 160dp），下面的说明和「关闭」一屏放得下；再矮才滚动
@@ -841,7 +832,7 @@ private fun ColumnScope.FileTransferBody(mode: TransferMode, session: FileTransf
                     is FileTransferSession.Ready -> QrCodeImage(
                         text = session.url,
                         modifier = Modifier.fillMaxSize().padding(12.dp),
-                        description = if (upload) "扫描后在手机上选歌单文件发给电视" else "扫描后在手机上下载歌单文件",
+                        description = if (upload) "扫描后在手机上选歌单文件发到这台设备" else "扫描后在手机上下载歌单文件",
                     )
                     is FileTransferSession.Error, FileTransferSession.Expired -> Column(
                         Modifier.padding(16.dp),
@@ -858,7 +849,7 @@ private fun ColumnScope.FileTransferBody(mode: TransferMode, session: FileTransf
                             onClick = onRegenerate,
                             modifier = Modifier
                                 .padding(top = 14.dp)
-                                .sheetDefaultFocus(tv, session)
+                                .sheetDefaultFocus(false, session)
                                 ,
                         ) { Text("重新生成") }
                     }
@@ -876,7 +867,7 @@ private fun ColumnScope.FileTransferBody(mode: TransferMode, session: FileTransf
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             ListRow(
-                title = "手机和电视连同一个网络",
+                title = "两台设备连同一个 Wi-Fi",
                 index = 0,
                 count = 1,
                 onClick = null,
@@ -891,7 +882,7 @@ private fun ColumnScope.FileTransferBody(mode: TransferMode, session: FileTransf
                     .fillMaxWidth()
                     .padding(top = 14.dp)
                     .heightIn(min = 48.dp)
-                    .sheetDefaultFocus(tv && session !is FileTransferSession.Expired && session !is FileTransferSession.Error, session is FileTransferSession.Ready)
+                    .sheetDefaultFocus(false, session is FileTransferSession.Ready)
                     ,
             ) { Text("关闭") }
         }

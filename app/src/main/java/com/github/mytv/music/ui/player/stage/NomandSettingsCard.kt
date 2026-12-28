@@ -86,7 +86,6 @@ private fun NomandSlider(
     onChange: (Float) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tv = false
     Column(
         Modifier
             .fillMaxWidth()

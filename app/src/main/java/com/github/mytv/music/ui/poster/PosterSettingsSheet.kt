@@ -49,11 +49,10 @@ internal fun PosterSettingsSheet(
     onChange: ((PosterPrefs) -> PosterPrefs) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val tv = false
     AdaptiveSheet(
         onDismiss = onDismiss,
         title = "海报墙设置",
-        subtitle = if (tv) "←→ 调视角 · 返回关闭" else "队列和歌单详情共用，只影响本机",
+        subtitle = "队列和歌单详情共用，只影响本机",
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SectionLabel("海报染色", Modifier.padding(horizontal = 24.dp))
@@ -94,9 +93,6 @@ internal fun PosterSettingsSheet(
                 add(Triple("显示序号", "格子左上角标出第几首（队列里的位置，歌单里的曲目序号）", prefs.showIndex to { v: Boolean -> onChange { it.copy(showIndex = v) } }))
                 add(Triple("显示歌词翻译", "大卡里当前行下面跟一行翻译", prefs.translation to { v: Boolean -> onChange { it.copy(translation = v) } }))
                 add(Triple("切歌时自动跟随", "镜头滑到新歌最近的那一份并放大", prefs.follow to { v: Boolean -> onChange { it.copy(follow = v) } }))
-                if (tv) {
-                    add(Triple("空闲时镜头漂移", "30 秒不操作，镜头缓慢漂移，减少电视残影", prefs.tvDrift to { v: Boolean -> onChange { it.copy(tvDrift = v) } }))
-                }
             }
             SectionLabel("显示", Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp))
             Column(Modifier.padding(horizontal = 16.dp)) {

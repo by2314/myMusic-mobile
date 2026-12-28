@@ -191,11 +191,11 @@ fun HarnessScreen(app: AppNav, onOpenModels: () -> Unit, onOpenPermissions: () -
     DisposableEffect(activity, false) {
         val w = activity?.window
         val previous = w?.attributes?.softInputMode
-        if (true && w != null) {
+        if ( w != null ) {
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         onDispose {
-            if (true && w != null && previous != null) w.setSoftInputMode(previous)
+            if ( w != null && previous != null ) w.setSoftInputMode(previous)
         }
     }
     val density = LocalDensity.current
@@ -261,7 +261,7 @@ fun HarnessScreen(app: AppNav, onOpenModels: () -> Unit, onOpenPermissions: () -
             (padding.calculateBottomPadding() - 16.dp).coerceAtLeast(8.dp)
         }
         // 小屏电视启用侧栏后，固定 420dp 的聊天栏会把右侧会话信息挤成单字列。
-        if (window.twoPane && (true || window.widthDp >= 840)) {
+        if ( window.twoPane ) {
             FoldRow(
                 startWidth = 420.dp,
                 modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
@@ -344,9 +344,6 @@ private fun HarnessConversation(
         val count = listState.layoutInfo.totalItemsCount
         if (count > 0) runCatching { listState.animateScrollToItem(count - 1) }
         // 换一张或加入后原按钮可能消失，等列表滚到卡片再把遥控焦点交给结果文字。
-        if (false && !state.busy && !imeOpen && state.recommendation?.busy == false) {
-            resultFocus.requestFocusWithRetry(maxFrames = 8)
-        }
     }
     Column(modifier) {
         LazyColumn(
@@ -821,7 +818,7 @@ private fun HarnessDraftPlaylistCard(draft: HarnessDraftPlaylist, state: Harness
                 Text("临时歌单是空的，可以删除后让助手重新生成", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = if (false) 420.dp else 320.dp),
+                    Modifier.fillMaxWidth().heightIn(max = 320.dp),
                     state = rememberLazyListState(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -884,12 +881,8 @@ private fun HarnessSaveDraftDialog(
     runtime: HarnessRuntime,
     onDismiss: () -> Unit,
 ) {
-    val tv = false
     var name by rememberSaveable(draft.id) { mutableStateOf(draft.title) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(draft.id, tv) {
-        if (tv) focus.requestFocusWithRetry()
-    }
     fun save() {
         if (name.isNotBlank() && !state.busyOrApplying) {
             runtime.saveDraftPlaylist(draft.id, name)
@@ -1283,9 +1276,7 @@ private fun HarnessRecommendationCard(
     resultFocus: FocusRequester,
     enabled: Boolean,
 ) {
-    val result = if (false) {
-        Modifier.focusRequester(resultFocus).readableFocus(RoundedCornerShape(8.dp)).padding(4.dp)
-    } else Modifier
+    val result = Modifier
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1333,12 +1324,9 @@ private fun HarnessRecommendationCard(
 // ---------------- 确认与语音面板 ----------------
 
 @Composable
-internal fun HarnessPermissionDialog(request: HarnessPermissionRequest, tv: Boolean, runtime: HarnessRuntime) {
+internal fun HarnessPermissionDialog(request: HarnessPermissionRequest, runtime: HarnessRuntime) {
     val classification = request.key == "playlist_classify"
     val dismissFocus = remember { FocusRequester() }
-    LaunchedEffect(request.id, tv) {
-        if (tv) dismissFocus.requestFocusWithRetry()
-    }
     AppAlertDialog(
         onDismissRequest = { runtime.answerPermission(false) },
         properties = DialogProperties(dismissOnClickOutside = false),
@@ -1614,9 +1602,6 @@ private fun HarnessVoiceSheet(
                 TextButton(onClick = { if (recording) { if (mode == "native") recorder.cancel() else speech.cancel(); recording = false }; onDismiss() }, modifier = Modifier) {
                     Text("取消")
                 }
-            }
-            if (false) {
-                Text("电视上没有麦克风时，可以用“手机辅助输入”或遥控器打字。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

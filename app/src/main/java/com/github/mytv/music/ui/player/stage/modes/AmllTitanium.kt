@@ -363,7 +363,6 @@ internal fun AmllTitaniumBackground(ctx: LyricStageContext, modifier: Modifier =
     val tick = remember { mutableIntStateOf(0) }
     val generation = remember { mutableIntStateOf(0) }
     val shownCover = remember { arrayOfNulls<String>(1) }
-    val tv = ctx.display.tv
     val cover = ctx.song.cover
     SideEffect {
         val current = renderer.options
@@ -399,12 +398,12 @@ internal fun AmllTitaniumBackground(ctx: LyricStageContext, modifier: Modifier =
     }
     val flowing = !ctx.paused.value && !ctx.display.reduceMotion
     val audio = ctx.audio
-    LaunchedEffect(renderer, flowing, tv, generation.intValue) {
+    LaunchedEffect(renderer, flowing, generation.intValue) {
         if (!flowing && renderer.settled) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val done = withFrameNanos { now ->
-                if (!(if (tv) TvFrameGate else gate).due(now)) return@withFrameNanos false
+                if (!(gate).due(now)) return@withFrameNanos false
                 val deltaMs = ((now - last) / 1e6).coerceIn(0.0, MAX_FRAME_DELTA_MS)
                 last = now
                 // 暂停、减少动画时低频按 0 收回（上游静态模式下不因低频重绘）

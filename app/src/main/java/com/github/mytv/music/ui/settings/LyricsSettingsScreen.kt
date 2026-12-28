@@ -255,7 +255,6 @@ internal fun LyricsSettingsScreen(
             CoverShapePicker(
                 selected = state.coverShape,
                 cover = state.current?.cover.orEmpty(),
-                tv = false,
                 onSelect = actions::setCoverShape,
             )
         }
@@ -788,7 +787,6 @@ internal fun LyricsSettingsScreen(
         item(key = "miniTargetNote", contentType = "note") {
             SettingsNote(
                 when {
-                    false -> "导航栏顶上的“正在播放”打开哪一页。海报墙把播放队列铺成一面封面墙，正在放的歌放大显示歌词；墙上的“打开播放页”随时可以切过去。"
                     window.isPhone -> "海报墙把播放队列铺成一面封面墙，正在放的歌放大显示歌词。选了海报墙，上滑迷你播放器仍然打开播放页。"
                     else -> "点按底部播放条的封面和歌名、播放窗格的封面时打开哪一页。海报墙把播放队列铺成一面封面墙，正在放的歌放大显示歌词；“打开播放页”“全屏播放”按钮不受影响。"
                 },
@@ -975,11 +973,10 @@ private const val RHYTHM_OFFSET_STEP_MS = 10
 private fun CoverShapePicker(
     selected: CoverShapeChoice,
     cover: String,
-    tv: Boolean,
     onSelect: (CoverShapeChoice) -> Unit,
 ) {
     val context = LocalContext.current
-    val previewSize = if (tv) 46.dp else 56.dp
+    val previewSize = 56.dp
     val px = with(LocalDensity.current) { previewSize.roundToPx() }
     // 所有预览共用一个小尺寸请求，内存缓存里只有一份
     val request = remember(context, cover, px) {
@@ -987,16 +984,6 @@ private fun CoverShapePicker(
     }
     val option: @Composable (CoverShapeChoice) -> Unit = { choice ->
         CoverShapeOption(choice, choice == selected, previewSize, request) { onSelect(choice) }
-    }
-    if (tv) {
-        FlowRow(
-            Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            CoverShapeChoice.entries.forEach { option(it) }
-        }
-        return
     }
     Column(
         Modifier

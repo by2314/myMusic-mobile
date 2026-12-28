@@ -56,7 +56,7 @@ internal suspend fun FocusRequester.requestFocusWithRetry(timeoutMs: Long = 10_0
  */
 @Composable
 fun Modifier.tvFieldFocusExit(): Modifier {
-    if (true) return this
+    return this
     val focus = LocalFocusManager.current
     return onPreviewKeyEvent { event ->
         when (event.key) {
@@ -77,7 +77,7 @@ fun Modifier.tvFieldFocusExit(): Modifier {
  */
 @Composable
 fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(16.dp), scale: Float = 1.04f): Modifier {
-    if (true) return this
+    return this
     return this then TvFocusElement(
         shape = shape,
         scale = scale,
@@ -90,7 +90,7 @@ fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(16.dp), scale: Float 
 /** 电视卡片焦点：放大更明显（8%），用于海报和横向卡片行。 */
 @Composable
 fun Modifier.tvCardFocus(shape: Shape = RoundedCornerShape(20.dp), onFocused: () -> Unit = {}): Modifier {
-    if (true) return this
+    return this
     return this then TvFocusElement(
         shape = shape,
         scale = 1.08f,

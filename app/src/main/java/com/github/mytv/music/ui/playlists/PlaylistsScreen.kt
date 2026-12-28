@@ -120,11 +120,7 @@ fun PlaylistsScreen(
 ) {
     // 来源条按设置里的音乐源顺序排（见 MusicUiState.sources）
     val sources = state.sources { it.recommendedPlaylists || it.playlistCategories || it.listeningModes }
-    if (false) {
-        TvPlaylists(state, playlists, sources, actions, onOpenSearch)
-    } else {
-        PhonePlaylists(state, playlists, sources, actions, onOpenSearch, categoryEnd)
-    }
+    PhonePlaylists(state, playlists, sources, actions, onOpenSearch, categoryEnd)
 }
 
 private fun PlaylistsUiState.categoryMode() = mode == PlaylistMode.Category && canCategorize
@@ -858,7 +854,6 @@ private fun ListeningModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tv = false
     val scheme = MaterialTheme.colorScheme
     val hasCover = mode.cover.isNotBlank()
     val shape = RoundedCornerShape(20.dp)
@@ -889,7 +884,7 @@ private fun ListeningModeCard(
                     Icons.Filled.Headphones,
                     null,
                     // 往上让开底部标题，免得图标压字
-                    Modifier.align(Alignment.Center).offset(y = if (tv) (-26).dp else (-18).dp)
+                    Modifier.align(Alignment.Center).offset(y = (-18).dp)
                         .fillMaxWidth(0.3f).aspectRatio(1f),
                     tint = scheme.onSurfaceVariant.copy(alpha = 0.32f),
                 )
@@ -918,7 +913,7 @@ private fun ListeningModeCard(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
-                    .size(if (tv) 32.dp else 28.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(if (hasCover) Color.White.copy(alpha = 0.22f) else scheme.primary.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
@@ -926,7 +921,7 @@ private fun ListeningModeCard(
                 Icon(
                     Icons.Filled.PlayArrow,
                     null,
-                    Modifier.size(if (tv) 20.dp else 17.dp),
+                    Modifier.size(17.dp),
                     tint = if (hasCover) Color.White else scheme.primary,
                 )
             }
@@ -939,7 +934,7 @@ private fun ListeningModeCard(
         ) {
             Text(
                 mode.name,
-                style = if (tv) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = if (hasCover) Color.White else scheme.onSurface,
                 maxLines = 1,
@@ -950,7 +945,7 @@ private fun ListeningModeCard(
                     mode.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (hasCover) Color.White.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
-                    maxLines = if (tv) 2 else 1,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -974,7 +969,7 @@ private fun QuickListenCard(starting: Boolean, onClick: () -> Unit, modifier: Mo
         modifier
             .fillMaxWidth()
             // 高度跟着字号走：电视字号更大，写死高度会把副标题压掉
-            .heightIn(min = if (false) 128.dp else if (window.isTablet) 104.dp else 92.dp)
+            .heightIn(min = if (window.isTablet) 104.dp else 92.dp)
             
             .clip(shape)
             .background(Brush.horizontalGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer)))
@@ -983,10 +978,10 @@ private fun QuickListenCard(starting: Boolean, onClick: () -> Unit, modifier: Mo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(if (false) 60.dp else 48.dp).clip(CircleShape).background(scheme.primary.copy(alpha = 0.18f)),
+            Modifier.size(48.dp).clip(CircleShape).background(scheme.primary.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Headphones, null, Modifier.size(if (false) 32.dp else 25.dp), tint = content)
+            Icon(Icons.Filled.Headphones, null, Modifier.size(25.dp), tint = content)
         }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text("随便听听", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = content)
@@ -999,13 +994,13 @@ private fun QuickListenCard(starting: Boolean, onClick: () -> Unit, modifier: Mo
             )
         }
         if (starting) {
-            CircularProgressIndicator(Modifier.size(if (false) 32.dp else 26.dp), color = content, strokeWidth = 2.5.dp)
+            CircularProgressIndicator(Modifier.size(26.dp), color = content, strokeWidth = 2.5.dp)
         } else {
             Box(
-                Modifier.size(if (false) 56.dp else 44.dp).clip(CircleShape).background(scheme.primary),
+                Modifier.size(44.dp).clip(CircleShape).background(scheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.PlayArrow, "开始播放", Modifier.size(if (false) 32.dp else 26.dp), tint = scheme.onPrimary)
+                Icon(Icons.Filled.PlayArrow, "开始播放", Modifier.size(26.dp), tint = scheme.onPrimary)
             }
         }
     }

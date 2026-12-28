@@ -355,7 +355,7 @@ private fun CollectionPoster(
         { song -> collection.sourceName.ifBlank { providerName(providers, song.source) } }
     }
     // 电视上墙上没有歌时没有格子可长按，整页操作够不到：提示里再给一个“切回列表视图”出去
-    val toList: (() -> Unit)? = if (false) ({ actions.setCollectionView(CollectionView.List) }) else null
+    val toList: (() -> Unit)? = null
     val toListLabel = toList?.let { "切回列表视图" }
     val message: (@Composable () -> Unit)? = when {
         songs.isNotEmpty() || collection.loading -> null
@@ -614,7 +614,6 @@ private fun TwoPaneCollection(
 ) {
     val window = LocalAppWindow.current
     val isAlbum = collection.kind == CollectionKind.Album
-    val tv = false
     val overlay = LocalOverlayPadding.current.calculateBottomPadding()
     val surface = MaterialTheme.colorScheme.surface
     val playFocus = remember { FocusRequester() }
@@ -646,40 +645,21 @@ private fun TwoPaneCollection(
             .fillMaxSize()
             .background(surface)
             .drawWithCache {
-                if (tv) {
-                    // 电视：封面色的两团环境光。渐变形状缓存，动画色通过 ColorFilter 叠加。
-                    val top = TintedGradient(Brush.radialGradient(
-                        listOf(Color.White.copy(alpha = 0.6f), Color.White.copy(alpha = 0f)),
-                        Offset(size.width * 0.12f, size.height * 0.2f),
-                        size.maxDimension * 0.55f,
-                    ))
-                    val bottom = TintedGradient(Brush.radialGradient(
-                        listOf(Color.White.copy(alpha = 0.3f), Color.White.copy(alpha = 0f)),
-                        Offset(size.width * 0.85f, size.height * 0.95f),
-                        size.maxDimension * 0.5f,
-                    ))
-                    onDrawBehind {
-                        val color = tint.value
-                        top.draw(this, color)
-                        bottom.draw(this, color)
-                    }
-                } else {
-                    val fade = TintedGradient(Brush.verticalGradient(0f to Color.White, 0.5f to Color.Transparent))
-                    onDrawBehind {
-                        drawRect(surface)
-                        fade.draw(this, tint.value)
-                    }
+                                val fade = TintedGradient(Brush.verticalGradient(0f to Color.White, 0.5f to Color.Transparent))
+                onDrawBehind {
+                    drawRect(surface)
+                    fade.draw(this, tint.value)
                 }
             },
     ) {
         // 书本姿态、双竖：封面和操作收到折痕为止，曲目在折痕另一侧；双横：上屏封面、下屏曲目
         FoldRow(
-            startWidth = if (tv) 300.dp else 320.dp,
+            startWidth = 320.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(start = window.gutter, end = window.gutter, top = if (tv) 36.dp else 8.dp),
-            spacing = if (tv) 40.dp else 32.dp,
+                .padding(start = window.gutter, end = window.gutter, top = 8.dp),
+            spacing = 32.dp,
             start = {
                 Column(
                     Modifier
@@ -687,13 +667,11 @@ private fun TwoPaneCollection(
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = LocalFoldPane.current.bottom(overlay + 24.dp)),
                 ) {
-                    if (!tv) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(bottom = 8.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-                        }
+                                        IconButton(onClick = onBack, modifier = Modifier.padding(bottom = 8.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                     }
                     if (isAlbum) {
-                        VinylCover(collection.cover, collection.title, if (tv) 200.dp else 224.dp, albumSpinning, tint)
+                        VinylCover(collection.cover, collection.title, 224.dp, albumSpinning, tint)
                         Spacer(Modifier.height(20.dp))
                         AlbumTitleBlock(collection, actions, large = true, centered = false)
                     } else {
@@ -710,35 +688,17 @@ private fun TwoPaneCollection(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (tv) {
-                                // 电视不用下拉菜单：播放全部 + 随机 + 加入队列平铺，焦点默认在“播放全部”
-                                Button(
-                                    onClick = ops.playAll,
-                                    modifier = Modifier.focusRequester(playFocus).heightIn(min = 48.dp),
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(playLabel(collection), Modifier.semantics { contentDescription = "${playLabel(collection)}：${collection.title}" })
-                                }
-                                FilledTonalIconButton(onClick = ops.shuffle, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Filled.Shuffle, "随机播放")
-                                }
-                                FilledTonalIconButton(onClick = ops.queue, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.AutoMirrored.Filled.QueueMusic, "加入播放队列")
-                                }
-                            } else {
-                                PlayAllSplitButton(
-                                    onPlayAll = ops.playAll,
-                                    onShuffle = ops.shuffle,
-                                    onQueue = ops.queue,
-                                    onSave = ops.save,
-                                    label = playLabel(collection),
-                                    saveLabel = saveLabel(collection),
-                                )
-                            }
-                            SaveToggle(ops, saved, collection.kind == CollectionKind.Playlist, if (tv) 48.dp else null)
-                            MultiSelectToggle(selection, if (tv) 48.dp else null)
-                            PosterViewToggle(onPosterView, if (tv) 48.dp else null)
+                                                        PlayAllSplitButton(
+                                onPlayAll = ops.playAll,
+                                onShuffle = ops.shuffle,
+                                onQueue = ops.queue,
+                                onSave = ops.save,
+                                label = playLabel(collection),
+                                saveLabel = saveLabel(collection),
+                            )
+                            SaveToggle(ops, saved, collection.kind == CollectionKind.Playlist, null)
+                            MultiSelectToggle(selection, null)
+                            PosterViewToggle(onPosterView, null)
                             onOpenHarness?.let { open ->
                                 FilledTonalIconButton(onClick = open, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Filled.AutoAwesome, "问问 myHarness")
@@ -757,7 +717,7 @@ private fun TwoPaneCollection(
                     // 专辑介绍放在左栏操作下面，收起成几行，点开看全文
                     collection.album?.description?.takeIf { isAlbum && it.isNotBlank() }?.let { text ->
                         Spacer(Modifier.height(20.dp))
-                        ExpandableText(text, collapsedLines = if (tv) 3 else 5)
+                        ExpandableText(text, collapsedLines = 5)
                     }
                 }
             },
@@ -765,7 +725,7 @@ private fun TwoPaneCollection(
                 LazyColumn(
                     Modifier.fillMaxHeight(),
                     state = listState,
-                    contentPadding = PaddingValues(top = LocalFoldPane.current.top(if (tv) 0.dp else 56.dp), bottom = overlay + 48.dp),
+                    contentPadding = PaddingValues(top = LocalFoldPane.current.top(56.dp), bottom = overlay + 48.dp),
                 ) {
                     if (searchOpen) {
                         item(key = "collectionSearch", contentType = "search") {
@@ -862,12 +822,10 @@ private fun CollectionCover(collection: CollectionUiState, large: Boolean) {
 
 @Composable
 private fun CollectionTitle(collection: CollectionUiState, large: Boolean) {
-    val tv = false
     Text(
         collection.title.ifBlank { "详情" },
         Modifier.semantics { heading() },
         style = when {
-            tv -> MaterialTheme.typography.headlineLarge
             large -> MaterialTheme.typography.headlineMedium
             else -> MaterialTheme.typography.headlineSmall
         },
@@ -1044,7 +1002,6 @@ private fun songBadge(song: Song, sourceName: String): (@Composable androidx.com
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlbumTitleBlock(collection: CollectionUiState, actions: MusicActions, large: Boolean, centered: Boolean) {
-    val tv = false
     val album = collection.album
     val horizontal = if (centered) Alignment.CenterHorizontally else Alignment.Start
     val textAlign = if (centered) TextAlign.Center else TextAlign.Start
@@ -1060,7 +1017,6 @@ private fun AlbumTitleBlock(collection: CollectionUiState, actions: MusicActions
             collection.title.ifBlank { "专辑" },
             Modifier.padding(top = 4.dp).semantics { heading() },
             style = when {
-                tv -> MaterialTheme.typography.headlineLarge
                 large -> MaterialTheme.typography.headlineMedium
                 else -> MaterialTheme.typography.headlineSmall
             },
@@ -1164,7 +1120,6 @@ private fun LazyListScope.albumFooter(collection: CollectionUiState, actions: Mu
     if (more.isEmpty()) return
     val artist = album?.artist?.let { com.github.mytv.music.ui.artist.splitArtistNames(it).firstOrNull() }.orEmpty()
     item(key = "moreAlbums", contentType = "moreAlbums") {
-        val tv = false
         Column(Modifier.padding(top = 12.dp)) {
             com.github.mytv.music.ui.components.SectionLabel(
                 if (artist.isNotBlank()) "更多 $artist 的专辑" else "同一歌手的其他专辑",
@@ -1183,7 +1138,7 @@ private fun LazyListScope.albumFooter(collection: CollectionUiState, actions: Mu
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(more, key = { it.id.ifBlank { it.name } }, contentType = { "album" }) { item ->
-                    AlbumCard(item, onClick = { actions.openAlbum(item) }, modifier = Modifier.width(if (tv) 150.dp else 140.dp))
+                    AlbumCard(item, onClick = { actions.openAlbum(item) }, modifier = Modifier.width(140.dp))
                 }
             }
         }

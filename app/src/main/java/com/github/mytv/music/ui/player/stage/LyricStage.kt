@@ -150,7 +150,7 @@ internal fun LyricStage(
         // 安全区由排法在测量阶段写好、再量舞台，这里（舞台的测量阶段）读到的已经是这一帧的值
         val textHeight = maxHeight - with(density) { (insets.top + insets.bottom).toDp() }
         val waiting = stale || (loading && (lyrics.raw.isBlank() || !lyrics.synced))
-        val spectrumHeight = spectrumStageHeight(maxHeight.value.roundToInt(), false)
+        val spectrumHeight = spectrumStageHeight(maxHeight.value.roundToInt())
         // 画 Latent 的模式等歌词时也留在模式里：不然每次换歌都要在 Latent 和经典流光之间闪一下
         val holdInMode = waiting && (!mode.hostBackground || mode.paintsLatent)
         val usesClassic = stageUsesClassic(mode, textHeight, noLyrics, lyrics.synced, holdInMode)
@@ -386,7 +386,6 @@ private fun StageHost(
     val context = LocalContext.current
     val window = LocalAppWindow.current
     val reduceMotion = LocalAppearance.current.reduceMotion || rememberSystemAnimationsOff()
-    val tv = false
     // 等歌词时不给句子：模式画空场，不会把上一首的词再演一遍
     val lines = remember(lyrics, waiting) { if (waiting) emptyList() else stageLines(lyrics) }
     val clock = remember { StageClock() }
@@ -404,13 +403,12 @@ private fun StageHost(
     val colors = rememberStageColors(song.cover)
     // 频谱从安全区底部向上铺，文字和宿主副行让出整个舞台高度及一小段间距
     val reserve = if (prefs.spectrum && audio != null) with(LocalDensity.current) { (spectrumHeight + SpectrumGap).toPx() } else 0f
-    val touch = mode.interactive && !tv
-    val display = remember(textSp, reduceMotion, tv, window.widthDp, window.heightDp, insets, reserve, touch) {
+    val touch = mode.interactive
+    val display = remember(textSp, reduceMotion, window.widthDp, window.heightDp, insets, reserve, touch) {
         StageDisplay(
             textSp,
             reduceMotion,
-            tv,
-            wide = tv || window.widthDp > window.heightDp,
+            wide = window.widthDp > window.heightDp,
             insets = insets,
             reserveBottom = reserve,
             touch = touch,
@@ -437,7 +435,7 @@ private fun StageHost(
         )
     }
 
-    StageFrames(lines, clock, lineIndex, position, playing, reduceMotion, tv, audio, analyzer)
+    StageFrames(lines, clock, lineIndex, position, playing, reduceMotion, audio, analyzer)
 
     Box(Modifier.fillMaxSize().stageEdgeFade(edgeFade)) {
         if (!mode.hostBackground) mode.Background(ctx, Modifier.fillMaxSize().bleedToWindowEdges())
@@ -504,7 +502,6 @@ private fun StageFrames(
     position: State<Long>,
     playing: Boolean,
     reduceMotion: Boolean,
-    tv: Boolean,
     audio: StageAudio?,
     analyzer: RhythmAnalyzer?,
 ) {
@@ -524,7 +521,7 @@ private fun StageFrames(
         }
         return
     }
-    LaunchedEffect(lines, tv, feed) {
+    LaunchedEffect(lines, feed) {
         var basePos = position.value
         var baseNanos = withFrameNanos { it }
         var lastMs = basePos
@@ -532,7 +529,6 @@ private fun StageFrames(
         var anim = (clock.seconds * 1e9).toLong()
         while (true) {
             withFrameNanos { now ->
-                if (tv && !TvFrameGate.due(now)) return@withFrameNanos
                 val pos = position.value
                 if (pos != basePos) {
                     basePos = pos

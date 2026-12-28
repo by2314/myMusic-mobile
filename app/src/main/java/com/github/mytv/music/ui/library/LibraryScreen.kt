@@ -265,7 +265,6 @@ fun LibraryScreen(
     }
 
     when {
-        false -> TvLibrary(state, history, libraryPlaylists, covers, sync, stats, listen, soda, kugou, sodaLoggedIn, kugouLoggedIn, actions, nav, menu, statsBrief, harnessConnected)
         window.isTablet && window.twoPane -> TabletLibrary(libraryPlaylists, covers, sync, stats, favorites, listen, soda, kugou, sodaLoggedIn, kugouLoggedIn, actions, nav, menu, detailPane, state.providers, statsBrief, harnessConnected)
         else -> PhoneLibrary(libraryPlaylists, covers, sync, stats, favorites, listen, soda, kugou, sodaLoggedIn, kugouLoggedIn, actions, nav, menu, state.providers, statsBrief, harnessConnected)
     }
@@ -1756,8 +1755,7 @@ internal class UndoController(val host: SnackbarHostState, private val scope: Co
 internal fun rememberUndo(): UndoController {
     val host = LocalAppSnackbar.current
     val scope = rememberCoroutineScope()
-    val tv = false
-    return remember(host, scope, tv) { UndoController(host, scope, tv) }
+    return remember(host, scope) { UndoController(host, scope, false) }
 }
 
 /** Room 的列表初始值是空列表；300ms 内先显示骨架，避免一闪而过的空状态。 */
@@ -1774,11 +1772,11 @@ internal fun rememberSettled(delayMs: Long = 300): Boolean {
 /** 电视：进入页面后把焦点放到默认元素上。等布局挂上，未就绪时在 2 秒内继续重试。 */
 @Composable
 internal fun TvDefaultFocus(requester: FocusRequester, key: Any? = Unit) {
-    if (true) return
-    LaunchedEffect(key) {
-        delay(120)
-        requester.requestFocusWithRetry()
-    }
+        return
+        LaunchedEffect(key) {
+            delay(120)
+            requester.requestFocusWithRetry()
+        }
 }
 
 @Composable

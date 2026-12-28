@@ -52,14 +52,10 @@ fun CrashReportDialog(
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val tv = false
     val copyFocus = remember { FocusRequester() }
     val lines = remember(report.text) { report.text.lines() }
     val buttonShape = RoundedCornerShape(20.dp)
 
-    LaunchedEffect(tv) {
-        if (tv) copyFocus.requestFocusWithRetry()
-    }
 
     AppAlertDialog(
         onDismissRequest = onDismiss,

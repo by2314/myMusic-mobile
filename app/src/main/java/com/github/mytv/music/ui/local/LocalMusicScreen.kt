@@ -397,7 +397,7 @@ fun LocalMusicScreen(
                     onAction = access.pickFolder,
                 )
             }
-            window.twoPane -> TwoColumns(padding, if (false) 360.dp else 380.dp, header, list)
+            window.twoPane -> TwoColumns(padding, 380.dp, header, list)
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = padding.withGutter(window.gutter),

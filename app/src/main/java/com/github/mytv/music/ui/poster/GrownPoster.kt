@@ -296,7 +296,7 @@ internal fun GrownPoster(
 ) {
     val window = LocalAppWindow.current
     // 跟墙用同一档格距（折叠屏上按大卡那一段选，可能和按整个窗口算的不一样）；墙外按窗口算
-    val style = GrownPosterStyle.of(LocalWallMetrics.current ?: wallMetricsFor(false, window.widthDp, window.heightDp))
+    val style = GrownPosterStyle.of(LocalWallMetrics.current ?: wallMetricsFor(window.widthDp, window.heightDp))
     // 墙上按大卡实际显示的尺寸排版（视角拉远 / 拉近时不是 6×6 槽位），墙外按这一档的卡片尺寸
     val look = style.look(LocalWallGrownSize.current?.value ?: style.card.value)
     val cardPx = with(LocalDensity.current) { look.card.roundToPx() }
@@ -649,7 +649,6 @@ private fun NowControls(
     val motion = MaterialTheme.motionScheme
     // 和封面旋转一样把系统“移除动画”也当成减少动画：旋转是自己跑的帧循环
     val reduceMotion = LocalAppearance.current.reduceMotion || rememberSystemAnimationsOff()
-    val tv = false
     val angle = remember { mutableFloatStateOf(0f) }
     val spin = settled && ambientSpinEnabled(playing, reduceMotion)
     LaunchedEffect(spin) {
@@ -694,7 +693,6 @@ private fun NowControls(
             }
         }
         // 电视上进度条把左右键当快退快进，焦点从它那儿右移不出去：“打开播放页”挪到进度条前面
-        if (tv) CardIconButton(Icons.AutoMirrored.Filled.OpenInNew, "打开播放页", onOpenPlayer, Modifier.padding(start = 10.dp))
         WavySeekBar(
             position = position,
             duration = duration,
@@ -709,7 +707,7 @@ private fun NowControls(
             // 波浪不平移：M3 的波浪按屏幕刷新率自己跑，会让整面墙一直 60 帧重画；进度每 100ms 才动一下
             waveTravel = false,
         )
-        if (!tv) CardIconButton(Icons.AutoMirrored.Filled.OpenInNew, "打开播放页", onOpenPlayer)
+        CardIconButton(Icons.AutoMirrored.Filled.OpenInNew, "打开播放页", onOpenPlayer)
     }
 }
 

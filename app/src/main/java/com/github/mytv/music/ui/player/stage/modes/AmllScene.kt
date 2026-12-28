@@ -736,7 +736,7 @@ internal fun AmllLyrics(ctx: LyricStageContext, look: AmllLook, color: State<Col
         }
     }
 
-    AmllFrames(engine, ctx, display.tv)
+    AmllFrames(engine, ctx)
 
     val stage = remember { IntArray(5) }
     Layout(
@@ -815,13 +815,13 @@ private fun AmllGroupNode(
  * 帧循环：有东西在动（或在唱）时每帧推进，电视上限 30 帧；都停稳了就等时钟、暂停状态或手势变了再跑。
  */
 @Composable
-private fun AmllFrames(engine: AmllEngine, ctx: LyricStageContext, tv: Boolean) {
+private fun AmllFrames(engine: AmllEngine, ctx: LyricStageContext) {
     val clock = ctx.clock
     val paused = ctx.paused
-    LaunchedEffect(engine, tv) {
+    LaunchedEffect(engine) {
         while (true) {
             val busy = withFrameNanos { now ->
-                if (tv && !TvFrameGate.due(now)) true else engine.frame(now, clock.ms.toDouble(), !paused.value)
+                engine.frame(now, clock.ms.toDouble(), !paused.value)
             }
             if (!busy) {
                 val stamp = Triple(clock.ms, paused.value, engine.wake.intValue)

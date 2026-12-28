@@ -112,9 +112,8 @@ internal fun PosterWallScreen(
 ) {
     val current = state.current ?: return
     val window = LocalAppWindow.current
-    val tv = false
     // 海报墙是慢慢逛的，手一直悬在屏幕前点来点去：开着时常亮，别逛到一半熄屏（电视走设置里的开关）
-    RequestKeepScreenOn(!tv && active)
+    RequestKeepScreenOn(active)
     val songs = state.queue
     val currentKey = current.key
     val currentIndex = remember(songs, currentKey) { songs.indexOfFirst { it.key == currentKey } }
@@ -155,13 +154,6 @@ internal fun PosterWallScreen(
         } catch (_: CancellationException) {
         } finally {
             backProgress = 0f
-        }
-    }
-    if (tv) {
-        LaunchedEffect(wall, active) {
-            if (!active) return@LaunchedEffect
-            snapshotFlow { focusReady() }.first { it }
-            wall.requestWallFocus()
         }
     }
 
@@ -243,7 +235,6 @@ internal fun PosterWallScreen(
                         onPlay = {
                             actions.playQueueIndex(index)
                             // 这张卡马上换成正在播放的样子，焦点所在的“播放”跟着没了：交回墙，焦点环留在这张卡上
-                            if (tv) wall.requestWallFocus()
                         },
                         onPlayNext = { playNext(index) },
                         onMore = {
@@ -269,29 +260,18 @@ internal fun PosterWallScreen(
         )
         val title = feed?.name ?: QUEUE_TITLE
         val subtitle = wallSubtitle(feed, songs.size, currentIndex)
-        if (tv) {
-            TvTopRow(
-                wall = wall,
-                title = title,
-                subtitle = subtitle,
-                showClock = false,
-                screenReader = screenReader,
-                onOpenQueue = onOpenQueue,
-            )
-        } else {
-            TouchChrome(
-                wall = wall,
-                metrics = metrics,
-                leftPage = spec.leftPage,
-                lowerTop = spec.lowerTop,
-                title = title,
-                subtitle = subtitle,
-                screenReader = screenReader,
-                onBack = actions::closePosterWall,
-                onSettings = { settingsOpen = true },
-                onOpenQueue = onOpenQueue,
-            )
-        }
+                TouchChrome(
+            wall = wall,
+            metrics = metrics,
+            leftPage = spec.leftPage,
+            lowerTop = spec.lowerTop,
+            title = title,
+            subtitle = subtitle,
+            screenReader = screenReader,
+            onBack = actions::closePosterWall,
+            onSettings = { settingsOpen = true },
+            onOpenQueue = onOpenQueue,
+        )
     }
 
     if (settingsOpen) {
@@ -302,7 +282,7 @@ internal fun PosterWallScreen(
         queueWallMenu(feed?.name ?: QUEUE_TITLE, currentIndex >= 0, wall::locate) { settingsOpen = true }
     }
     actionSong?.let { song ->
-        val wallPage = remember(song, actionFromMenu, tv) { if (tv) WallPageActions({ menuNow.value() }, actionFromMenu) else null }
+        val wallPage = remember(song, actionFromMenu) { null }
         SongActionsSheet(
             SongAction(song, songs),
             favorites,

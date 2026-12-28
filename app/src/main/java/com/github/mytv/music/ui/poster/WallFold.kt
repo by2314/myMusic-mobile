@@ -59,13 +59,13 @@ internal fun cardSegment(split: FoldSplit?, density: Float): WallSegment? {
  * 有折痕时格距按大卡那一段的尺寸选：书本取右页宽 × 窗口高，桌面取窗口宽 × 上半屏高——
  * Pixel Fold 竖握半开的上半屏只有约 404dp 高，整屏算是 ShortTablet，按上半屏就是手机档，大卡放得进去。
  */
-internal fun wallSpecFor(isTv: Boolean, widthDp: Int, heightDp: Int, split: FoldSplit?, density: Float): WallSpec {
-    val seg = if (isTv) null else cardSegment(split, density)
-    if (seg == null) return WallSpec(wallMetricsFor(isTv, widthDp, heightDp))
+internal fun wallSpecFor(widthDp: Int, heightDp: Int, split: FoldSplit?, density: Float): WallSpec {
+    val seg = cardSegment(split, density)
+    if (seg == null) return WallSpec(wallMetricsFor(widthDp, heightDp))
     val metrics = if (seg.vertical) {
-        wallMetricsFor(false, seg.size.toInt(), heightDp)
+        wallMetricsFor(seg.size.toInt(), heightDp)
     } else {
-        wallMetricsFor(false, widthDp, seg.size.toInt())
+        wallMetricsFor(widthDp, seg.size.toInt())
     }
     val leftPage = if (split != null && split.vertical) split.firstEnd / density else null
     val lowerTop = if (split != null && !seg.vertical && seg.start <= 0f) split.secondStart / density else null
@@ -84,7 +84,7 @@ internal fun rememberWallSpec(state: PosterWallState): WallSpec {
     val split = if (folded) rememberFoldSplit(state.foldAnchor) else null
     val pending = folded && state.foldAnchor.rect == null
     return remember(false, window.widthDp, window.heightDp, split, density, pending) {
-        wallSpecFor(false, window.widthDp, window.heightDp, split, density).copy(pending = pending)
+        wallSpecFor(window.widthDp, window.heightDp, split, density).copy(pending = pending)
     }
 }
 

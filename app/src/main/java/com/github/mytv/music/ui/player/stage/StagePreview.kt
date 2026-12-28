@@ -90,7 +90,7 @@ internal fun StagePreview(mode: LyricVisualizer, song: Song?, prefs: LyricStageP
                 lineIndex = mutableIntStateOf(current),
                 paused = mutableStateOf(false),
                 colors = colors,
-                display = StageDisplay(textSp, reduceMotion = true, tv = false, wide = true, insets = insets, reserveBottom = spectrumReserve),
+                display = StageDisplay(textSp, reduceMotion = true, wide = true, insets = insets, reserveBottom = spectrumReserve),
                 settings = SettingValues(mode.settings, raw),
                 audio = null,
                 subline = prefs.subline,

@@ -1128,13 +1128,12 @@ internal class LatentRenderer {
 internal fun LatentBackground(cover: String, playing: Boolean, modifier: Modifier = Modifier, animate: Boolean = true) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
-    val tv = false
     // [animate] 为 false 时画第 0 帧（“隐现·静止”背景和缩略图），和减少动画一样不跑循环
     val still = !animate || LocalAppearance.current.reduceMotion || rememberSystemAnimationsOff()
     val analyzer = remember(context) { (context.applicationContext as? MyMusicApp)?.rhythmAnalyzer }
     val coverColors by produceState(cachedLatentColors(cover), cover) { value = latentCoverColors(context, cover) }
     val palette = remember(coverColors) { latentPalette(coverColors ?: IntArray(0)) }
-    val host = remember { LatentHost(tv, palette) }
+    val host = remember { LatentHost(palette) }
     val scope = rememberCoroutineScope()
     val wantsAudio = analyzer != null && !still
     val audio = remember(wantsAudio) { if (wantsAudio) StageAudio() else null }
@@ -1150,7 +1149,6 @@ internal fun LatentBackground(cover: String, playing: Boolean, modifier: Modifie
             var last = withFrameNanos { it }
             while (true) {
                 withFrameNanos { now ->
-                    if (tv && !TvFrameGate.due(now)) return@withFrameNanos
                     val dtMs = ((now - last) / 1e6f).coerceIn(0f, MAX_STEP_MS)
                     last = now
                     if (paused) feed?.clear() else feed?.advance(now, dtMs / 1000f)
@@ -1178,7 +1176,7 @@ internal fun LatentStill(cover: String, modifier: Modifier = Modifier) {
     val density = LocalDensity.current.density
     val coverColors by produceState(cachedLatentColors(cover), cover) { value = latentCoverColors(context, cover) }
     val palette = remember(coverColors) { latentPalette(coverColors ?: IntArray(0)) }
-    val host = remember { LatentHost(tv = false, palette) }
+    val host = remember { LatentHost(palette) }
     LaunchedEffect(host, palette, host.size, density) { host.renderStill(palette, density) }
     Spacer(
         modifier
@@ -1213,7 +1211,7 @@ private fun DrawScope.drawLatent(shot: LatentShot?) {
  * 位图三张轮流：正在显示的、上一帧显示过（渲染线程可能还在用）的，和正在写的。
  */
 @Stable
-private class LatentHost(private val tv: Boolean, initial: IntArray) {
+private class LatentHost(initial: IntArray) {
     val tick = mutableIntStateOf(0)
     var size by mutableStateOf(IntSize.Zero)
 
@@ -1295,7 +1293,7 @@ private class LatentHost(private val tv: Boolean, initial: IntArray) {
         // 位图按最小的点（低频最大）分配，点变大时只用左上那一块
         val most = renderer.gridSize(size.width, size.height, density, min(frame.pxSize, LatentTuning.MIN_DITHER_SIZE))
         if (pixels.size < most.width * most.height) pixels = IntArray(most.width * most.height)
-        val cell = renderer.render(frame, size.width, size.height, density, pixels, parallel = tv && PARALLEL)
+        val cell = renderer.render(frame, size.width, size.height, density, pixels, parallel = false)
         val cols = renderer.cols
         val rows = renderer.rows
         val next = (written + 1) % bitmaps.size
@@ -1318,10 +1316,6 @@ private class LatentHost(private val tv: Boolean, initial: IntArray) {
         )
     }
 
-    private companion object {
-        /** 电视上格子图按行分两半并行算（四核的电视盒子多数还空着两个核）。 */
-        val PARALLEL = Runtime.getRuntime().availableProcessors() >= 4
-    }
 }
 
 private const val MAX_STEP_MS = 100f

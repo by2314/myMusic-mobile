@@ -309,7 +309,6 @@ internal fun geometricRiseOpacity(p: Float, peak: Float): Float = peak * (1f - k
 internal fun GeometricBackdrop(seed: String, playing: Boolean, modifier: Modifier = Modifier, animate: Boolean = true) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
-    val tv = false
     val animationsOff = LocalAppearance.current.reduceMotion || rememberSystemAnimationsOff()
     val still = !animate || animationsOff
     val spec = remember(seed) { geometricBackdropSpec(seed) }
@@ -321,13 +320,12 @@ internal fun GeometricBackdrop(seed: String, playing: Boolean, modifier: Modifie
     val paused by rememberUpdatedState(!playing)
     var elapsed by remember(seed) { mutableFloatStateOf(0f) }
     val tick = remember { mutableIntStateOf(0) }
-    LaunchedEffect(seed, still, tv, feed) {
+    LaunchedEffect(seed, still, feed) {
         tick.intValue++
         if (still) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             withFrameNanos { now ->
-                if (tv && !TvFrameGate.due(now)) return@withFrameNanos
                 val dt = ((now - last) / 1e9f).coerceIn(0f, 0.1f)
                 last = now
                 if (paused) {

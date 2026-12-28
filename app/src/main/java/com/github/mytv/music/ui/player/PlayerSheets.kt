@@ -126,7 +126,6 @@ fun formatClock(ms: Long): String {
 fun QueueSheet(state: MusicUiState, actions: MusicActions, onDismiss: () -> Unit) {
     val currentIndex = state.queue.indexOfFirst { it.key == state.current?.key }
     val queueKeys = remember(state.queue) { distinctKeys(state.queue) { it.key } }
-    val tv = false
     var editing by remember { mutableStateOf(false) }
     val canEdit = state.queue.indices.any { it != currentIndex }
     val editDoneFocus = remember { FocusRequester() }
@@ -207,90 +206,56 @@ fun QueueSheet(state: MusicUiState, actions: MusicActions, onDismiss: () -> Unit
         title = "播放队列",
         subtitle = if (state.queue.isEmpty()) "队列是空的" else "${state.queue.size} 首 · 正在播放第 ${currentIndex + 1} 首",
     ) {
-        if (tv && editing) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilledTonalButton(
-                    onClick = { editing = false },
-                    modifier = Modifier.focusRequester(editDoneFocus),
-                ) {
-                    Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("完成")
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val repeat = state.repeat
-                // 一行要放下两个模式键、海报墙和清空：电视侧边面板和窄手机上只有三百来 dp，模式键收紧内边距，
-                // 随机开没开看填充色（读屏读状态），文字不跟着变长
-                FilledTonalButton(
-                    onClick = { actions.transport("shuffle") },
-                    modifier = Modifier.semantics { stateDescription = if (state.shuffle) "已开" else "已关" },
-                    colors = if (state.shuffle) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    contentPadding = QueueModePadding,
-                ) {
-                    Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("随机", maxLines = 1)
-                }
-                FilledTonalButton(
-                    onClick = { actions.transport("repeat") },
-                    modifier = Modifier,
-                    colors = if (repeat != RepeatMode.Off) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    contentPadding = QueueModePadding,
-                ) {
-                    Icon(if (repeat == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        when (repeat) {
-                            RepeatMode.Off -> "顺序播放"
-                            RepeatMode.All -> "列表循环"
-                            RepeatMode.One -> "单曲循环"
-                        },
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                // 海报墙的主入口：收起面板，把队列铺成墙
-                IconButton(
-                    onClick = { onDismiss(); actions.openPosterWall() },
-                    modifier = Modifier,
-                    enabled = state.queue.isNotEmpty(),
-                ) {
-                    Icon(Icons.Filled.GridView, "海报墙")
-                }
-                IconButton(
-                    onClick = { actions.clearQueue(); onDismiss() },
-                    modifier = Modifier,
-                    enabled = state.queue.isNotEmpty(),
-                ) {
-                    Icon(Icons.Filled.DeleteSweep, "清空播放队列")
-                }
-            }
-            if (tv) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = { editing = true },
-                        modifier = Modifier,
-                        enabled = canEdit,
-                    ) {
-                        Icon(Icons.Filled.Edit, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("编辑队列")
-                    }
-                }
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val repeat = state.repeat
+            // 一行要放下两个模式键、海报墙和清空：电视侧边面板和窄手机上只有三百来 dp，模式键收紧内边距，
+            // 随机开没开看填充色（读屏读状态），文字不跟着变长
+            FilledTonalButton(
+                onClick = { actions.transport("shuffle") },
+                modifier = Modifier.semantics { stateDescription = if (state.shuffle) "已开" else "已关" },
+                colors = if (state.shuffle) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                contentPadding = QueueModePadding,
+            ) {
+                Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("随机", maxLines = 1)
+            }
+            FilledTonalButton(
+                onClick = { actions.transport("repeat") },
+                modifier = Modifier,
+                colors = if (repeat != RepeatMode.Off) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                contentPadding = QueueModePadding,
+            ) {
+                Icon(if (repeat == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    when (repeat) {
+                        RepeatMode.Off -> "顺序播放"
+                        RepeatMode.All -> "列表循环"
+                        RepeatMode.One -> "单曲循环"
+                    },
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            // 海报墙的主入口：收起面板，把队列铺成墙
+            IconButton(
+                onClick = { onDismiss(); actions.openPosterWall() },
+                modifier = Modifier,
+                enabled = state.queue.isNotEmpty(),
+            ) {
+                Icon(Icons.Filled.GridView, "海报墙")
+            }
+            IconButton(
+                onClick = { actions.clearQueue(); onDismiss() },
+                modifier = Modifier,
+                enabled = state.queue.isNotEmpty(),
+            ) {
+                Icon(Icons.Filled.DeleteSweep, "清空播放队列")
             }
         }
         Spacer(Modifier.height(8.dp))

@@ -117,10 +117,6 @@ internal enum class SettingsSection(
             listOf(Storage, About),
         )
 
-        /** 实际列出的分组：电视上没有滑动操作，不列「滑动操作」。 */
-        fun groupsFor(tv: Boolean): List<List<SettingsSection>> = groups.map { group ->
-            if (tv) group.filter { it != Swipe } else group
-        }
     }
 }
 
@@ -193,7 +189,6 @@ internal fun TextCard(
     footer: @Composable (() -> Unit)? = null,
 ) {
     val shape = segmentShape(index, count)
-    val tv = false
     Column(
         modifier
             .fillMaxWidth()
@@ -201,7 +196,7 @@ internal fun TextCard(
             
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .then(if (tv && footer == null) Modifier.focusable() else Modifier)
+            .then(Modifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -229,11 +224,11 @@ internal fun rememberOpenUri(): (String) -> Unit {
 /** 电视默认焦点：等一帧让列表排好版再请求，目标还没挂上时静默忽略。 */
 @Composable
 internal fun SettingsTvFocus(requester: FocusRequester, key: Any? = Unit) {
-    if (true) return
-    LaunchedEffect(key) {
-        withFrameNanos { }
-        runCatching { requester.requestFocus() }
-    }
+        return
+        LaunchedEffect(key) {
+            withFrameNanos { }
+            runCatching { requester.requestFocus() }
+        }
 }
 
 /** SodaM：签名服务协议、公共签名服务与官方图标的来源。 */

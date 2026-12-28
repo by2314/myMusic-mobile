@@ -121,7 +121,7 @@ internal fun KaraokeResultPage(
     val wide = false || (window.widthDp >= 600 && window.widthDp > window.heightDp)
     BackHandler(onBack = onClose)
     val first = remember { FocusRequester() }
-    var countdown by remember(result) { mutableIntStateOf(if (false && result.next != null) AUTO_NEXT_SECONDS else 0) }
+    var countdown by remember(result) { mutableIntStateOf(0) }
     val next by rememberUpdatedState(onNext)
     LaunchedEffect(result) {
         while (countdown > 0) {
@@ -132,7 +132,6 @@ internal fun KaraokeResultPage(
             if (countdown == 0) next()
         }
     }
-    if (false) LaunchedEffect(result) { runCatching { first.requestFocus() } }
     val buttons = ResultButtons(
         result = result,
         countdown = countdown,
@@ -147,7 +146,7 @@ internal fun KaraokeResultPage(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .pointerInput(Unit) { detectTapGestures { } }
-            .then(if (false) Modifier.focusProperties { onExit = { cancelFocusChange() } }.focusGroup() else Modifier),
+            .then(Modifier),
     ) {
         if (wide) {
             WideResult(result, buttons, onClose, onShare = { sharing = true }.takeIf { true && result.total != null })
@@ -216,35 +215,20 @@ private fun PhoneResult(result: StageResult, b: ResultButtons, onClose: () -> Un
 private fun WideResult(result: StageResult, b: ResultButtons, onClose: () -> Unit, onShare: (() -> Unit)?) {
     val window = LocalAppWindow.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        if (true) ResultHeader(result, onClose, onShare)
+        ResultHeader(result, onClose, onShare)
         Row(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (false) 72.dp else 32.dp),
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (false) 56.dp else 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(40.dp),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                GradeBadge(result.grade, if (false) 200.dp else 160.dp, if (false) 86.sp else 68.sp)
-                TotalText(result.total, if (false) 52.sp else 44.sp)
+                GradeBadge(result.grade, 160.dp, 68.sp)
+                TotalText(result.total, 44.sp)
             }
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (false) {
-                    Text(
-                        buildAnnotatedString {
-                            append(result.song.name)
-                            if (result.song.artist.isNotBlank()) {
-                                append(" · ")
-                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(result.song.artist) }
-                            }
-                        },
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 ResultCards(result)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     val shape = RoundedCornerShape(24.dp)
@@ -284,9 +268,7 @@ private fun WideResult(result: StageResult, b: ResultButtons, onClose: () -> Uni
                             Icon(Icons.Filled.Download, null, Modifier.size(18.dp))
                             Text("保存录音", Modifier.padding(start = 8.dp))
                         }
-                        if (true) {
-                            TextButton(onClick = { b.onOpenTake(true) }) { Text("试听录音") }
-                        }
+                        TextButton(onClick = { b.onOpenTake(true) }) { Text("试听录音") }
                     }
                 }
             }

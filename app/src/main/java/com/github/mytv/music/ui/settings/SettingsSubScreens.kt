@@ -209,7 +209,6 @@ fun AppearanceSettingsScreen(
     embedded: Boolean = false,
 ) {
     val window = LocalAppWindow.current
-    val tv = false
     val appearance = state.appearance
     val groupWidth = Modifier.widthIn(max = 480.dp).fillMaxWidth()
     SettingsPage(SettingsSection.Appearance, embedded, onBack) {
@@ -271,29 +270,28 @@ fun AppearanceSettingsScreen(
                     modifier = groupWidth,
                 )
                 SettingsNote(
-                    if (tv) "电视三米开外看着调，调到看得清为止。只调整文字大小，卡片和列表会跟着变化。"
-                    else "只调整界面文字和歌词大小，间距、图标尺寸不变。",
+                    "只调整界面文字和歌词大小，间距、图标尺寸不变。",
                 )
             }
         }
         // 电视固定深色，不提供浅色主题
-        if (!tv) item(key = "themeHead", contentType = "sectionHeader") { SectionLabel("主题") }
-        if (!tv) item(key = "theme", contentType = "toggleGroup") {
-            ConnectedToggleGroup(
-                options = listOf("system", "light", "dark"),
-                selected = appearance.theme,
-                onSelect = { actions.setTheme(it) },
-                label = ::themeLabel,
-                modifier = groupWidth,
-                icon = {
-                    when (it) {
-                        "light" -> Icons.Filled.LightMode
-                        "dark" -> Icons.Filled.DarkMode
-                        else -> Icons.Filled.BrightnessAuto
-                    }
-                },
-            )
-        }
+        item(key = "themeHead", contentType = "sectionHeader") { SectionLabel("主题") }
+                item(key = "theme", contentType = "toggleGroup") {
+                    ConnectedToggleGroup(
+                        options = listOf("system", "light", "dark"),
+                        selected = appearance.theme,
+                        onSelect = { actions.setTheme(it) },
+                        label = ::themeLabel,
+                        modifier = groupWidth,
+                        icon = {
+                            when (it) {
+                                "light" -> Icons.Filled.LightMode
+                                "dark" -> Icons.Filled.DarkMode
+                                else -> Icons.Filled.BrightnessAuto
+                            }
+                        },
+                    )
+                }
         item(key = "sourceHead", contentType = "sectionHeader") { SectionLabel("配色来源") }
         item(key = "source", contentType = "colorOptions") { ColorSourceOptions(state, actions, perRow = if (window.twoPane) 4 else 2) }
         if (appearance.colorSource == ColorSource.Custom) {
@@ -315,26 +313,24 @@ fun AppearanceSettingsScreen(
             )
         }
         item(key = "displayHead", contentType = "sectionHeader") { SectionLabel("显示") }
-        if (!tv) {
-            item(key = "amoled", contentType = "switch") {
-                SwitchRow(
-                    title = "纯黑背景",
-                    checked = appearance.amoled,
-                    onCheckedChange = { actions.setAmoled(it) },
-                    index = 0,
-                    count = 2,
-                    summary = "深色模式下使用纯黑，适合 OLED 屏幕",
-                    icon = Icons.Filled.Contrast,
-                )
-            }
+                item(key = "amoled", contentType = "switch") {
+            SwitchRow(
+                title = "纯黑背景",
+                checked = appearance.amoled,
+                onCheckedChange = { actions.setAmoled(it) },
+                index = 0,
+                count = 2,
+                summary = "深色模式下使用纯黑，适合 OLED 屏幕",
+                icon = Icons.Filled.Contrast,
+            )
         }
         item(key = "motion", contentType = "switch") {
             SwitchRow(
                 title = "减少动画",
                 checked = appearance.reduceMotion,
                 onCheckedChange = { actions.setReduceMotion(it) },
-                index = if (tv) 0 else 1,
-                count = if (tv) 1 else 2,
+                index = 1,
+                count = 2,
                 summary = "关闭形变、波浪和页面转场；低内存设备自动开启",
                 icon = Icons.Filled.Animation,
             )
@@ -361,8 +357,7 @@ fun AppearanceSettingsScreen(
         }
         item(key = "blurNote", contentType = "note") {
             SettingsNote(
-                if (tv) "电视在“自动”下不做实时模糊，迷你播放器和导航栏改用不透明底色，滑动更流畅。"
-                else "自动：Android 12 以上且内存充足时，迷你播放器和导航栏用磨砂底；关闭后改用不透明底色。",
+                "自动：Android 12 以上且内存充足时，迷你播放器和导航栏用磨砂底；关闭后改用不透明底色。",
             )
         }
     }
@@ -660,7 +655,6 @@ private fun SliderCard(
     onChange: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tv = false
     val bounds = range.first.toFloat()..range.last.toFloat()
     Column(
         Modifier
@@ -1124,7 +1118,6 @@ internal fun SourcesSettingsScreen(
     embedded: Boolean = false,
     onOpen: (SettingsSection) -> Unit,
 ) {
-    val tv = false
     val searchable = state.providers.filter { it.search }
     val lxRecords by LxSources.records.collectAsState()
     val orderable = searchable + ProviderInfo(
@@ -1136,20 +1129,12 @@ internal fun SourcesSettingsScreen(
     val enabled = orderedEnabledSources(orderable, enabledIds)
     val disabled = orderable.filterNot { it.id in enabledIds }
     val rowFocus = remember(orderable.map { it.id }) { orderable.associate { it.id to FocusRequester() } }
-    var pendingFocusId by remember { mutableStateOf<String?>(null) }
 
     fun toggleSource(id: String) {
-        if (tv) pendingFocusId = id
         actions.toggleAggregateProvider(id)
     }
 
     // 开关会把整行移到另一个 Lazy item；电视上要把焦点交给新组里的同一平台，否则会落到导航抽屉
-    LaunchedEffect(tv, enabledIds, rowFocus) {
-        val id = pendingFocusId ?: return@LaunchedEffect
-        if (!tv) return@LaunchedEffect
-        rowFocus[id]?.requestFocusWithRetry()
-        if (pendingFocusId == id) pendingFocusId = null
-    }
 
     SettingsPage(SettingsSection.Sources, embedded, onBack) {
         item(key = "enabledHead", contentType = "sectionHeader") {
@@ -1169,7 +1154,6 @@ internal fun SourcesSettingsScreen(
             else -> item(key = "enabled", contentType = "sourceList") {
                 SourceOrderList(
                     enabled = enabled,
-                    tv = tv,
                     onMove = actions::moveSource,
                     onToggle = ::toggleSource,
                     rowFocus = rowFocus,
@@ -1228,7 +1212,6 @@ internal fun SourcesSettingsScreen(
 @Composable
 private fun SourceOrderList(
     enabled: List<ProviderInfo>,
-    tv: Boolean,
     onMove: (String, Int) -> Unit,
     onToggle: (String) -> Unit,
     rowFocus: Map<String, FocusRequester>,
@@ -1242,7 +1225,6 @@ private fun SourceOrderList(
                     provider = provider,
                     index = index,
                     count = enabled.size,
-                    tv = tv,
                     onMove = { delta -> onMove(provider.id, delta) },
                     onToggle = { onToggle(provider.id) },
                     modifier = Modifier.focusRequester(rowFocus.getValue(provider.id)),
@@ -1258,7 +1240,6 @@ private fun SourceRow(
     provider: ProviderInfo,
     index: Int,
     count: Int,
-    tv: Boolean,
     onMove: (Int) -> Unit,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1287,7 +1268,7 @@ private fun SourceRow(
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoView)
             .heightIn(min = 64.dp)
-            .then(if (tv) Modifier else Modifier)
+            .then(Modifier)
             .clip(shape)
             .background(scheme.surfaceContainerLow)
             .orderRowFocus(focus, index)
@@ -1297,13 +1278,13 @@ private fun SourceRow(
                 role = Role.Switch
                 stateDescription = "第 $rank 位，已启用"
             }
-            .padding(start = 8.dp, end = if (tv) 12.dp else 4.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             "$rank",
             // 电视上名次已由整行的“第 N 位”读出
-            Modifier.width(28.dp).then(if (tv) Modifier.clearAndSetSemantics {} else Modifier),
+            Modifier.width(28.dp).then(Modifier),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
@@ -1327,7 +1308,7 @@ private fun SourceRow(
         }
         // Switch 只作显示：开关由整行点，和别的设置行一致
         Switch(checked = true, onCheckedChange = null)
-        OrderMoveButtons(name, index, count, tv, focus, ::move)
+        OrderMoveButtons(name, index, count, focus, ::move)
     }
 }
 
@@ -1355,16 +1336,15 @@ internal fun OrderMoveButtons(
     label: String,
     index: Int,
     count: Int,
-    tv: Boolean,
     focus: OrderRowFocus,
     onMove: (Int) -> Unit,
 ) {
     OrderMoveButton(
-        Icons.Filled.KeyboardArrowUp, "上移$label", active = index > 0, tv = tv,
+        Icons.Filled.KeyboardArrowUp, "上移$label", active = index > 0,
         modifier = Modifier.focusRequester(focus.up).focusProperties { left = focus.row },
     ) { onMove(-1) }
     OrderMoveButton(
-        Icons.Filled.KeyboardArrowDown, "下移$label", active = index < count - 1, tv = tv,
+        Icons.Filled.KeyboardArrowDown, "下移$label", active = index < count - 1,
         modifier = Modifier.focusRequester(focus.down),
     ) { onMove(1) }
 }
@@ -1374,13 +1354,12 @@ private fun OrderMoveButton(
     icon: ImageVector,
     description: String,
     active: Boolean,
-    tv: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     IconButton(
         onClick = { if (active) onClick() },
-        enabled = active || tv,
+        enabled = active,
         modifier = modifier,
     ) {
         val color = LocalContentColor.current
@@ -1498,7 +1477,6 @@ internal fun AccountsSettingsScreen(
     embedded: Boolean = false,
     onOpen: (SettingsSection) -> Unit = {},
 ) {
-    val tv = false
     LaunchedEffect(Unit) { actions.syncIfStaleOnScreen() }
     // 头像、昵称、会员等级只在冷启动拉过一次；进这个页面就重拉，失败也有上次缓存兜着
     LaunchedEffect(Unit) { actions.refreshAccountProfiles() }
@@ -1517,8 +1495,7 @@ internal fun AccountsSettingsScreen(
     ) {
         item(key = "intro", contentType = "note") {
             SettingsNote(
-                if (tv) "各平台账号相互独立。电视上用手机扫码登录，Cookie 保存在本机；连接同步后会以明文写入私密同步文件。"
-                else "各平台账号相互独立。Cookie 用于换源和 VIP 检测；连接同步后会以明文写入私密同步文件，请勿公开文件链接。点按平台可以粘贴或更新 Cookie。",
+                "各平台账号相互独立。Cookie 用于换源和 VIP 检测；连接同步后会以明文写入私密同步文件，请勿公开文件链接。点按平台可以粘贴或更新 Cookie。",
                 Modifier.padding(bottom = 8.dp),
             )
         }
@@ -1548,7 +1525,6 @@ internal fun AccountsSettingsScreen(
                     profile = state.accountProfiles[provider.id],
                     index = index,
                     count = providers.size,
-                    tv = tv,
                     onQr = { qrFor = provider },
                     onCookie = { cookieFor = provider },
                     onPassword = { passwordFor = provider },
@@ -1614,8 +1590,7 @@ internal fun AccountsSettingsScreen(
         item(key = "note", contentType = "note") {
             Box(Modifier.padding(top = 16.dp)) {
                 InfoNote(
-                    if (tv) "电视上可扫码登录；支持账号密码的平台直接用遥控器输入即可。"
-                    else "能否扫码以平台接口为准；支持账号密码的平台点“登录”输入用户名和密码。",
+                    "能否扫码以平台接口为准；支持账号密码的平台点“登录”输入用户名和密码。",
                 )
             }
         }
@@ -1658,7 +1633,7 @@ internal fun AccountsSettingsScreen(
             provider = provider,
             state = state,
             actions = actions,
-            onCookie = if (tv) null else ({
+            onCookie = ({
                 actions.cancelLogin()
                 qrFor = null
                 cookieFor = provider
@@ -1703,7 +1678,6 @@ private fun AccountRow(
     profile: AccountProfile?,
     index: Int,
     count: Int,
-    tv: Boolean,
     onQr: () -> Unit,
     onCookie: () -> Unit,
     onPassword: () -> Unit,
@@ -1725,7 +1699,6 @@ private fun AccountRow(
         !provider.loginRequired -> "无需登录"
         provider.passwordLogin -> "未登录 · 用户名密码"
         provider.qrLogin -> "未登录"
-        tv -> "未登录 · 请在手机上登录"
         else -> "未登录 · 仅支持 Cookie"
     }
     ListRow(
@@ -1734,7 +1707,7 @@ private fun AccountRow(
         count = count,
         onClick = when {
             provider.passwordLogin -> onPassword
-            tv || !provider.loginRequired -> null
+            !provider.loginRequired -> null
             else -> onCookie
         },
         leading = {
@@ -1797,7 +1770,7 @@ private fun AccountRow(
                     Spacer(Modifier.width(6.dp))
                     Text("登录", Modifier.semantics { contentDescription = "扫码登录${provider.name}" })
                 }
-                provider.loginRequired && !tv -> FilledTonalButton(onClick = onCookie, modifier = Modifier) { Text("Cookie", Modifier.semantics { contentDescription = "用 Cookie 登录${provider.name}" }) }
+                provider.loginRequired -> FilledTonalButton(onClick = onCookie, modifier = Modifier) { Text("Cookie", Modifier.semantics { contentDescription = "用 Cookie 登录${provider.name}" }) }
             }
         },
     )
@@ -1859,7 +1832,7 @@ private fun QrLoginPanel(
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.widthIn(max = if (false) 520.dp else 440.dp),
+            modifier = Modifier.widthIn(max = 440.dp),
         ) {
             Column(Modifier.padding(vertical = 24.dp)) {
                 Text(
@@ -1897,7 +1870,6 @@ private fun QrLoginBody(
     val status = if (active) state.loginStatus else ""
     val ended = status == "二维码已过期" || status.contains("失败")
     val qrSize = when {
-        false -> 300.dp
         window.isPhone -> 220.dp
         else -> 240.dp
     }
@@ -2289,8 +2261,7 @@ fun StorageSettingsScreen(
                     modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
                 )
                 SettingsNote(
-                    if (false) "电视盒子存储空间小，默认 256 MB。超过上限时先删最久没播放的缓存；选「关闭」只在线播放。"
-                    else "默认 512 MB。超过上限时先删最久没播放的缓存；调低或关闭后立即生效。",
+                    "默认 512 MB。超过上限时先删最久没播放的缓存；调低或关闭后立即生效。",
                 )
             }
         }

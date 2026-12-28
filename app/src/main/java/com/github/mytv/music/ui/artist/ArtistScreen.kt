@@ -405,7 +405,6 @@ private fun TwoPaneArtist(
     onBack: () -> Unit,
 ) {
     val window = LocalAppWindow.current
-    val tv = false
     val overlay = LocalOverlayPadding.current.calculateBottomPadding()
     val surface = MaterialTheme.colorScheme.surface
     val playFocus = remember { FocusRequester() }
@@ -439,12 +438,12 @@ private fun TwoPaneArtist(
             },
     ) {
         FoldRow(
-            startWidth = if (tv) 300.dp else 320.dp,
+            startWidth = 320.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(start = window.gutter, end = window.gutter, top = if (tv) 36.dp else 8.dp),
-            spacing = if (tv) 40.dp else 32.dp,
+                .padding(start = window.gutter, end = window.gutter, top = 8.dp),
+            spacing = 32.dp,
             start = {
                 Column(
                     Modifier
@@ -452,12 +451,10 @@ private fun TwoPaneArtist(
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = LocalFoldPane.current.bottom(overlay + 24.dp)),
                 ) {
-                    if (!tv) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(bottom = 8.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-                        }
+                                        IconButton(onClick = onBack, modifier = Modifier.padding(bottom = 8.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                     }
-                    ArtistPortrait(artist, tint, if (tv) 200.dp else 232.dp)
+                    ArtistPortrait(artist, tint, 232.dp)
                     Spacer(Modifier.height(20.dp))
                     ArtistNameBlock(artist, large = true)
                     Spacer(Modifier.height(16.dp))
@@ -468,41 +465,23 @@ private fun TwoPaneArtist(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (tv) {
-                            // 电视不用下拉菜单：播放 + 随机 + 加入队列平铺，焦点默认在“播放热门”
-                            Button(
-                                onClick = ops.play,
-                                modifier = Modifier.focusRequester(playFocus).heightIn(min = 48.dp),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("播放热门", Modifier.semantics { contentDescription = "播放${artist.displayName}的热门歌曲" })
-                            }
-                            FilledTonalIconButton(onClick = ops.shuffle, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Filled.Shuffle, "随机播放")
-                            }
-                            FilledTonalIconButton(onClick = ops.queue, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.QueueMusic, "加入播放队列")
-                            }
-                        } else {
-                            PlayAllSplitButton(
-                                onPlayAll = ops.play,
-                                onShuffle = ops.shuffle,
-                                onQueue = ops.queue,
-                                onSave = ops.save,
-                                label = "播放热门",
-                                saveLabel = "存为本地歌单",
-                            )
-                            FilledTonalIconButton(onClick = ops.shuffle, modifier = Modifier) {
-                                Icon(Icons.Filled.Shuffle, "随机播放")
-                            }
+                                                PlayAllSplitButton(
+                            onPlayAll = ops.play,
+                            onShuffle = ops.shuffle,
+                            onQueue = ops.queue,
+                            onSave = ops.save,
+                            label = "播放热门",
+                            saveLabel = "存为本地歌单",
+                        )
+                        FilledTonalIconButton(onClick = ops.shuffle, modifier = Modifier) {
+                            Icon(Icons.Filled.Shuffle, "随机播放")
                         }
                     }
                 }
             },
             end = {
                 Column(Modifier.fillMaxHeight()) {
-                    ArtistTabs(artist, tab, onTab, Modifier.fillMaxWidth().padding(top = if (tv) 0.dp else 56.dp, bottom = 12.dp))
+                    ArtistTabs(artist, tab, onTab, Modifier.fillMaxWidth().padding(top = 56.dp, bottom = 12.dp))
                     BoxWithConstraints(Modifier.weight(1f)) {
                         val columns = albumColumns(maxWidth)
                         LazyColumn(
@@ -546,7 +525,6 @@ private fun ArtistPortrait(artist: ArtistUiState, tint: State<Color>, size: Dp) 
 /** 平台标记 + 名字 + 别名。手机压在照片底部，平板 / 电视在左栏头像下面。 */
 @Composable
 private fun ArtistNameBlock(artist: ArtistUiState, large: Boolean, modifier: Modifier = Modifier) {
-    val tv = false
     Column(modifier) {
         if (artist.sourceName.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
@@ -564,7 +542,6 @@ private fun ArtistNameBlock(artist: ArtistUiState, large: Boolean, modifier: Mod
             artist.displayName.ifBlank { "歌手" },
             Modifier.semantics { heading() },
             style = when {
-                tv -> MaterialTheme.typography.displaySmall
                 large -> MaterialTheme.typography.headlineLarge
                 else -> MaterialTheme.typography.displaySmall
             },
@@ -632,7 +609,7 @@ private fun ArtistTabs(artist: ArtistUiState, tab: ArtistTab, onTab: (ArtistTab)
 /** 专辑网格的列数：卡片最窄 150dp（电视 132dp），2 到 6 列。 */
 @Composable
 private fun albumColumns(width: Dp): Int {
-    val min = if (false) 132.dp else 150.dp
+    val min = 150.dp
     val gap = 12.dp
     return ((width + gap) / (min + gap)).toInt().coerceIn(2, 6)
 }
@@ -848,11 +825,10 @@ private fun AboutLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun FactRow(label: String, value: String, index: Int, count: Int, modifier: Modifier = Modifier) {
     val shape = segmentShape(index, count)
-    val tv = false
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (tv) Modifier.focusable() else Modifier)
+            .then(Modifier)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -873,12 +849,11 @@ private fun FactRow(label: String, value: String, index: Int, count: Int, modifi
 @Composable
 private fun Paragraph(text: String, index: Int, count: Int, modifier: Modifier = Modifier) {
     val shape = segmentShape(index, count)
-    val tv = false
     Surface(
         modifier
             .fillMaxWidth()
             .padding(bottom = if (index < count - 1) SegmentGap else 0.dp)
-            .then(if (tv) Modifier.focusable() else Modifier),
+            .then(Modifier),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {

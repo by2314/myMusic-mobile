@@ -42,7 +42,6 @@ internal fun coverColumn(
     area: Rect,
     metaHeight: Float,
     dp: Float,
-    tv: Boolean,
     short: Boolean = false,
 ): CoverColumnFrame {
     val gap = (if (short) COVER_META_GAP_SHORT else COVER_META_GAP) * dp
@@ -56,12 +55,6 @@ internal fun coverColumn(
             colRight = safe.left + area.width * RUSH_COLUMN
             maxCover = (colRight - colLeft) * RUSH_COVER
             textLeft = colRight + TEXT_GAP * dp
-        }
-        tv -> {
-            colLeft = area.left
-            colRight = area.center.x
-            maxCover = min(TV_COVER * dp, colRight - colLeft - 2 * TV_EDGE * dp)
-            textLeft = area.center.x + TEXT_GAP * dp
         }
         else -> {
             colLeft = safe.left
@@ -85,22 +78,20 @@ internal fun coverColumn(
  * 排完封面一栏后歌词还有没有 [COLUMN_MIN_TEXT] 宽。宿主在组合阶段用它决定放不放这一栏：
  * 折叠屏内屏开着动画面板时，栏右边只剩三四个字宽，这时收起封面一栏，歌词照没有栏时排。
  */
-internal fun coverColumnFits(style: CoverColumnStyle, safe: Rect, area: Rect, dp: Float, tv: Boolean, short: Boolean = false): Boolean =
-    coverColumn(style, safe, area, metaHeight = 0f, dp = dp, tv = tv, short = short).text.width >= COLUMN_MIN_TEXT * dp
+internal fun coverColumnFits(style: CoverColumnStyle, safe: Rect, area: Rect, dp: Float, short: Boolean = false): Boolean =
+    coverColumn(style, safe, area, metaHeight = 0f, dp = dp, short = short).text.width >= COLUMN_MIN_TEXT * dp
 
 /** 封面一栏右边的歌词最窄多宽（dp），见 [coverColumnFits]。 */
 internal const val COLUMN_MIN_TEXT = 300f
 
 /** 先按这个宽量歌名歌手，再拿量到的高去算 [coverColumn]：两次的宽差一点也不重叠（左对齐时文字最多宽出封面几 dp）。 */
-internal fun coverColumnMetaWidth(style: CoverColumnStyle, safe: Rect, area: Rect, dp: Float, tv: Boolean, short: Boolean = false): Float =
-    coverColumn(style, safe, area, metaHeight = 0f, dp = dp, tv = tv, short = short).metaWidth
+internal fun coverColumnMetaWidth(style: CoverColumnStyle, safe: Rect, area: Rect, dp: Float, short: Boolean = false): Float =
+    coverColumn(style, safe, area, metaHeight = 0f, dp = dp, short = short).metaWidth
 
 private const val COVER_META_GAP = 16f
 private const val COVER_META_GAP_SHORT = 10f
 private const val TEXT_GAP = 24f
 private const val TEXT_GAP_SHORT = 16f
-private const val TV_COVER = 288f
-private const val TV_EDGE = 48f
 private const val WIDE_COVER = 340f
 private const val WIDE_COLUMN = 0.4f
 private const val WIDE_COVER_HEIGHT = 0.6f

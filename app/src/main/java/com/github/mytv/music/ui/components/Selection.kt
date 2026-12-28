@@ -364,12 +364,7 @@ private fun SelectionInlineControls(content: SelectionContent, modifier: Modifie
 
 @Composable
 private fun SelectionSidePanel(content: SelectionContent, modifier: Modifier) {
-    val tv = false
     val allFocus = remember { FocusRequester() }
-    LaunchedEffect(content.state.active) {
-        // 从顶栏“多选”进入时没有歌曲行可接住焦点；长按进入已选一首，焦点继续留在该行。
-        if (tv && content.state.active && content.count == 0) allFocus.requestFocus()
-    }
     Surface(
         modifier = modifier.widthIn(max = 360.dp).fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
@@ -379,7 +374,7 @@ private fun SelectionSidePanel(content: SelectionContent, modifier: Modifier) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             SelectionHeader(content)
             SelectionModeToggle(content, Modifier.fillMaxWidth())
-            SelectAllButton(content, Modifier.fillMaxWidth().then(if (tv) Modifier.focusRequester(allFocus) else Modifier))
+            SelectAllButton(content, Modifier.fillMaxWidth().then(Modifier))
             SelectionRangeGuide(content)
             SelectionSideActions(content)
         }

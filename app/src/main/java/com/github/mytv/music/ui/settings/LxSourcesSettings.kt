@@ -114,7 +114,6 @@ internal fun LxSourcesSettingsScreen(
     var deleteFor by remember { mutableStateOf<LxSourceRecord?>(null) }
     var filePickerError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val tv = false
     val openUri = rememberOpenUri()
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -187,13 +186,9 @@ internal fun LxSourcesSettingsScreen(
                                 // 整行「打开音源设置」反而选不到。开关改到详情面板里
                                 Switch(
                                     checked = record.enabled,
-                                    onCheckedChange = if (tv) null else ({ model.setEnabled(record, !record.enabled) }),
+                                    onCheckedChange = ({ model.setEnabled(record, !record.enabled) }),
                                     modifier = Modifier.semantics {
-                                        contentDescription = if (tv) {
-                                            "${record.name}${if (record.enabled) "已启用" else "已关闭"}"
-                                        } else {
-                                            "${if (record.enabled) "关闭" else "启用"}${record.name}"
-                                        }
+                                        contentDescription = "${if (record.enabled) "关闭" else "启用"}${record.name}"
                                     },
                                 )
                             },
@@ -469,7 +464,6 @@ private fun LxImportSheet(
     var remoteInput by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val tv = false
     AdaptiveSheet(onDismiss = onDismiss, title = "添加自定义音源", subtitle = "兼容落雪音乐移动端 JavaScript 脚本") {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             ConnectedToggleGroup(
@@ -499,29 +493,10 @@ private fun LxImportSheet(
                         placeholder = { Text("https://…/latest.js") },
                         singleLine = true,
                         enabled = !busy,
-                        trailingIcon = if (tv) null else pasteButton,
+                        trailingIcon = pasteButton,
                     )
                 }
-                if (tv) {
-                    // 电视上按钮不能放进输入框的 trailingIcon：它们落在输入框自己的焦点范围里，
-                    // 遥控器往右找不到（#139）。挪到框外并排，手机输入排第一个——电视没有软键盘，靠它输入
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        field(Modifier.weight(1f))
-                        // OutlinedTextField 顶上留了 8dp 给浮起来的标签，按钮跟着下移才和框对齐
-                        Row(Modifier.padding(start = 8.dp, top = 8.dp)) {
-                            IconButton(
-                                onClick = { remoteInput = true },
-                                enabled = !busy,
-                                modifier = Modifier,
-                            ) {
-                                Icon(Icons.Filled.PhoneAndroid, "用手机输入脚本地址")
-                            }
-                            pasteButton()
-                        }
-                    }
-                } else {
-                    field(Modifier.fillMaxWidth())
-                }
+                field(Modifier.fillMaxWidth())
                 TextButton(
                     onClick = onOpenCatalog,
                     enabled = !busy,
@@ -546,7 +521,7 @@ private fun LxImportSheet(
                     hasRealActivity(context, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"))
                 }
                 // 没有本地选择器时，手机输入面板是车机等非电视设备的备用入口。
-                val phoneChannel = onSendFromPhone != null && (tv || !canPickFile)
+                val phoneChannel = onSendFromPhone != null && !canPickFile
                 // 面板翻电视存储要「所有文件管理」；用户可能正在电视设置里开，回前台重新查
                 var storageGranted by remember { mutableStateOf(canBrowseStorage(context)) }
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { storageGranted = canBrowseStorage(context) }
@@ -565,10 +540,7 @@ private fun LxImportSheet(
                     }
                 }
                 // 切到「本地文件」就是要用这几条渠道，这时候把权限要过来最自然
-                LaunchedEffect(mode, tv, storageGranted) {
-                    if (mode == "local" && tv && !storageGranted) askStorage()
-                }
-                val grantRow = tv && !storageGranted
+                val grantRow = false
                 val missingPickerRow = !canPickFile
                 val rows = (if (canPickFile) 1 else 0) + (if (missingPickerRow) 1 else 0) +
                     (if (phoneChannel) 1 else 0) + (if (grantRow) 1 else 0)

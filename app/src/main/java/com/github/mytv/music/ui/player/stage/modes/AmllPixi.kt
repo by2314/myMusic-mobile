@@ -501,7 +501,6 @@ internal fun AmllPixiBackground(ctx: LyricStageContext, modifier: Modifier = Mod
     val tick = remember { mutableIntStateOf(0) }
     val generation = remember { mutableIntStateOf(0) }
     val reduceMotion = ctx.display.reduceMotion
-    val tv = ctx.display.tv
     val cover = ctx.song.cover
     val reduce by rememberUpdatedState(reduceMotion)
     LaunchedEffect(cover) {
@@ -511,9 +510,9 @@ internal fun AmllPixiBackground(ctx: LyricStageContext, modifier: Modifier = Mod
         tick.intValue++
     }
     val flowing = !ctx.paused.value && !reduceMotion
-    LaunchedEffect(renderer, flowing, tv, generation.intValue) {
+    LaunchedEffect(renderer, flowing, generation.intValue) {
         if ((!flowing && renderer.settled) || renderer.empty) return@LaunchedEffect
-        val frameGate = if (tv) TvFrameGate else gate
+        val frameGate = gate
         var last = withFrameNanos { it }
         while (true) {
             val done = withFrameNanos { now ->

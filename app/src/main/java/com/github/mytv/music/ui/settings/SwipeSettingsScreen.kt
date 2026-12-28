@@ -82,14 +82,6 @@ internal fun swipeSummary(prefs: SwipePrefs, rtl: Boolean = false): String {
 @Composable
 internal fun SwipeSettingsScreen(prefs: SwipePrefs, actions: MusicActions, onBack: () -> Unit, embedded: Boolean = false) {
     val window = LocalAppWindow.current
-    if (false) {
-        SettingsPage(SettingsSection.Swipe, embedded, onBack) {
-            item(key = "tv", contentType = "note") {
-                SettingsNote("电视上没有滑动操作：在歌曲上长按确认键或按菜单键打开歌曲操作。")
-            }
-        }
-        return
-    }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val notifier = LocalSwipeNotifier.current
     val screenReader = LocalSongSwipeEnv.current?.screenReader?.value == true

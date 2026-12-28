@@ -118,20 +118,6 @@ fun StatsScreen(app: AppNav) {
 
     val content: @Composable (Modifier) -> Unit = { modifier ->
         when {
-            false -> TvStats(
-                modifier = modifier,
-                ui = ui,
-                state = state,
-                sort = sort,
-                onSort = { sort = it },
-                onPeriod = onPeriod,
-                onExport = { exportOpen = true },
-                onRecap = { app.navigate("stats/recap/${ui.period.name}") },
-                onPlay = onPlay,
-                onToggleRecording = { app.actions.setListeningStatsEnabled(!state.listeningStatsEnabled) },
-                onClear = { clearOpen = true },
-                onBack = app::back,
-            )
             window.widthDp >= 720f -> WideStats(
                 modifier = modifier,
                 ui = ui,

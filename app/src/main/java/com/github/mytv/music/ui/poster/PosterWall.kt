@@ -155,8 +155,7 @@ internal fun PosterWall(
         field = field,
         current = if (currentIndex in 0 until count) currentIndex else -1,
         follow = prefs.follow,
-        isTv = false,
-        drift = false && prefs.tvDrift,
+        drift = false,
         reduceMotion = reduceMotion,
         appending = feed?.appending == true,
         insetTop = insetTop.value,
@@ -190,7 +189,6 @@ internal fun PosterWall(
         state.wake()
         state.runFrames()
     }
-    if (autoFocus && false) LaunchedEffect(state) { state.requestWallFocus() }
     PaletteSync(state.palette)
     // 换视角倍数后的过渡：图层从旧的大小缩放回 1；减少动画时直接到位
     val settleSpec = motion.fastSpatialSpec<Float>()

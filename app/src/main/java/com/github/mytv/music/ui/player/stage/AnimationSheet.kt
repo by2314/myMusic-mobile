@@ -204,7 +204,6 @@ internal fun AnimationSheet(
     }
     // 设备档位（模糊默认开不开）要在读设置表之前定下来
     ResolveStageDevice()
-    val tv = false
     val d = draft.draft
     val dirty = isDirty(saved, d)
     // 颜色项切到能看见时的初值（封面的鲜艳色等）、取色面板的“从封面取”都按这首歌的舞台配色算
@@ -246,7 +245,7 @@ internal fun AnimationSheet(
     AdaptiveSheet(
         onDismiss = onDismiss,
         title = "歌词动画",
-        subtitle = if (tv) "遥控器：↑↓←→ 移动 · 确认选择 · 返回关闭" else "只在全屏歌词页生效",
+        subtitle = "只在全屏歌词页生效",
         dismissGuard = SheetDismissGuard({ isDirty(saved, draft.draft) && !draft.saving }, { draft.asking = true }),
         foldSide = FoldSide.Start,
         // 舞台在旁边预览草稿：遮罩调淡，配色看得准
@@ -290,7 +289,7 @@ internal fun AnimationSheet(
                 Modifier
                     .fillMaxWidth()
                     // 滚动区是一个焦点组：电视上保存条压在它上面时从保存条按 ↑ 进不去，保存条出来时滚动区让到它上面
-                    .padding(bottom = if (tv && dirty) SAVE_BAR_HEIGHT else 0.dp)
+                    .padding(bottom = 0.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
@@ -435,11 +434,7 @@ internal fun AnimationSheet(
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (dirty) SAVE_BAR_HEIGHT else 0.dp)) { data ->
                 val label = data.visuals.actionLabel
-                if (tv && label != null) {
-                    TvUndoSnackbar(data, label) { undoFocused = it }
-                } else {
-                    Snackbar(data)
-                }
+                Snackbar(data)
             }
         }
 
@@ -726,7 +721,6 @@ private class PresetOps(
 /** 起名对话框：去掉首尾空格后不能空，最多 [PRESET_NAME_MAX] 个字。电视上焦点默认在“保存”。 */
 @Composable
 private fun PresetNameDialog(request: PresetNaming, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    val tv = false
     var field by remember { mutableStateOf(TextFieldValue(request.initial, TextRange(0, request.initial.length))) }
     val fieldFocus = remember { FocusRequester() }
     val saveFocus = remember { FocusRequester() }
@@ -763,7 +757,7 @@ private fun PresetNameDialog(request: PresetNaming, onDismiss: () -> Unit, onCon
     )
     LaunchedEffect(Unit) {
         delay(120)
-        runCatching { (if (tv) saveFocus else fieldFocus).requestFocus() }
+        runCatching { (fieldFocus).requestFocus() }
     }
 }
 
@@ -1384,7 +1378,6 @@ private fun SaveBarContent(count: Int, enabled: Boolean, onDiscard: () -> Unit, 
  */
 @Composable
 private fun DiscardDialog(diff: List<String>, canSave: Boolean, onSave: () -> Unit, onDiscard: () -> Unit, onBack: () -> Unit) {
-    val tv = false
     val saveFocus = remember { FocusRequester() }
     val discardFocus = remember { FocusRequester() }
     AppAlertDialog(
@@ -1418,12 +1411,6 @@ private fun DiscardDialog(diff: List<String>, canSave: Boolean, onSave: () -> Un
             }
         },
     )
-    if (tv) {
-        LaunchedEffect(Unit) {
-            delay(120)
-            runCatching { (if (canSave) saveFocus else discardFocus).requestFocus() }
-        }
-    }
 }
 
 /** 数字设置：名字在左，−、当前值、+ 在右；到头了按钮不禁用（电视上焦点不会跳走），只是不再变。 */
@@ -1502,7 +1489,6 @@ private fun ChoiceRow(
 @Composable
 private fun SliderRow(setting: LyricSetting.Slider, value: Float, index: Int, count: Int, onChange: (Float) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val tv = false
     val enabled = Build.VERSION.SDK_INT >= setting.minSdk
     val range = setting.min..setting.max
     Column(

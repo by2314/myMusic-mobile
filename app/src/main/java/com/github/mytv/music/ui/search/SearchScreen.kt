@@ -448,7 +448,7 @@ fun SearchScreen(
 
     // 编辑态返回：手势过程中首页内容跟手淡出上移，松手才收起编辑、回到结果；电视在结果上返回则退到搜索首页
     var editingBack by remember { mutableFloatStateOf(0f) }
-    val backTarget = searchBackTarget(false, search.landing, editing.value, leftResults.value)
+    val backTarget = searchBackTarget(search.landing, editing.value, leftResults.value)
     PredictiveBackHandler(enabled = backTarget != null) { events ->
         try {
             events.collect { event -> editingBack = backGestureProgress(event.progress) }
@@ -477,11 +477,7 @@ fun SearchScreen(
                 translationY = -16.dp.toPx() * editingBack
             },
     ) {
-        if (false) {
-            TvSearch(ctx, showHome, onEdit = onEdit, sidePanel = tvSidePanel)
-        } else {
-            TouchSearch(ctx, showHome, editing.value, onEdit = onEdit, onRecognize = onRecognize, focusSignal = focusSignal)
-        }
+        TouchSearch(ctx, showHome, editing.value, onEdit = onEdit, onRecognize = onRecognize, focusSignal = focusSignal)
     }
 
     actionTrack.value?.let { track ->
@@ -646,7 +642,6 @@ private fun SearchField(
     onRecognize: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val tv = false
     var focused by remember { mutableStateOf(false) }
     val voice = rememberVoiceSearchWithFeedback { text -> onVoiceResult?.invoke(text) }
     val shape = RoundedCornerShape(28.dp)
@@ -656,7 +651,7 @@ private fun SearchField(
             
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (focused && !tv) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .then(if ( focused ) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .padding(start = if (onBack != null) 4.dp else 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1688,7 +1683,7 @@ private fun BestMatchCard(
                         track.cover,
                         track.title,
                         Modifier
-                            .then(if (false) Modifier.size(180.dp) else Modifier.fillMaxWidth().aspectRatio(1f)),
+                            .then(Modifier.fillMaxWidth().aspectRatio(1f)),
                         RoundedCornerShape(28.dp),
                         fontSize = 56f,
                     )
@@ -1753,7 +1748,7 @@ private fun BestText(track: CanonicalTrack, large: Boolean) {
 private fun LoadMore(ctx: SearchCtx) {
     Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
         // 电视加载中也保留按钮（searchMore 自己会忽略重复点按）：换成指示器会把遥控器焦点一起移除
-        if (ctx.loading.value && true) {
+        if ( ctx.loading.value ) {
             LoadingIndicator(Modifier.size(48.dp))
         } else {
             FilledTonalButton(
@@ -2800,10 +2795,10 @@ internal enum class SearchBackTarget { Results, Home }
  * 搜索页里返回键去哪：点搜索词进来改字的回到结果；电视在结果上先退到搜索首页（#169），
  * 退到首页后再按一次才轮到入口的退出框。返回 null 表示搜索页自己不处理。
  */
-internal fun searchBackTarget(isTv: Boolean, landing: Boolean, editing: Boolean, leftResults: Boolean): SearchBackTarget? = when {
+internal fun searchBackTarget(landing: Boolean, editing: Boolean, leftResults: Boolean): SearchBackTarget? = when {
     landing -> null
     editing -> if (leftResults) null else SearchBackTarget.Results
-    else -> if (isTv) SearchBackTarget.Home else null
+    else -> null
 }
 
 /** 电视遥控器菜单键打开歌曲操作。 */

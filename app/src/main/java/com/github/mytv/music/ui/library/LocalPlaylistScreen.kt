@@ -463,8 +463,7 @@ fun LocalPlaylistScreen(
                     buildString {
                         if (canReorder) {
                             append(
-                                if (false) "用行尾的上移、下移按钮调整顺序，左侧按钮移除。"
-                                else "用上下箭头调整顺序（键盘 Alt + ↑↓），点左侧按钮移除。"
+                                "用上下箭头调整顺序（键盘 Alt + ↑↓），点左侧按钮移除。"
                             )
                         } else {
                             append("点左侧按钮移除歌曲。")
@@ -663,7 +662,7 @@ fun LocalPlaylistScreen(
             ) { padding ->
                 TwoColumns(
                     padding,
-                    if (false) 320.dp else 340.dp,
+                    340.dp,
                     left = {
                         item(key = "left", contentType = "left") {
                             Column {
@@ -677,7 +676,7 @@ fun LocalPlaylistScreen(
                                     )
                                     deleteButton()
                                 } else {
-                                    PlaylistMosaic(coverUrls, playlist.name, if (false) 220.dp else 240.dp, 28.dp)
+                                    PlaylistMosaic(coverUrls, playlist.name, 240.dp, 28.dp)
                                     Spacer(Modifier.size(16.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (bound) BoundPlaylistTag(playlist.linkProvider, playlist.linkSyncedAt, state.providers)
@@ -902,8 +901,7 @@ private fun LocalPlaylistPoster(
     val sourceName: (Song) -> String = remember(providers) { { song -> providerName(providers, song.source) } }
     // 空歌单沿用列表的提示；“添加歌曲”是搜索面板，不用切回列表。
     // 电视上墙上没有格子可长按，整页操作够不到：旁边再给一个“切回列表视图”（只读的空歌单只有它）
-    val tv = false
-    val toList: (() -> Unit)? = if (tv) ({ actions.setCollectionView(CollectionView.List) }) else null
+    val toList: (() -> Unit)? = null
     val message: (@Composable () -> Unit)? = when {
         detail == null || songs.isNotEmpty() -> null
         !readOnly -> ({

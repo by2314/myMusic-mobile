@@ -403,7 +403,6 @@ private fun SliderCard(
     step: Float,
     onChange: (Float) -> Unit,
 ) {
-    val tv = false
     Column(
         Modifier
             .fillMaxWidth()
@@ -423,7 +422,7 @@ private fun SliderCard(
             // 遥控器一下走 [step]：M3 滑块自己的一步只有 1%，取整后等于没动
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (tv) Modifier else Modifier)
+                .then(Modifier)
                 
                 .semantics { contentDescription = title },
         )

@@ -222,26 +222,10 @@ internal fun CollectionPosterView(
         }
     }
 
-    val tv = false
     val hasSongs = songs.isNotEmpty()
     val hasMessage = message != null
     // 电视进页面焦点直接给墙：等墙按这份歌排好（换歌单时墙在应用阶段重排）再选中一格，在放就是大卡。
     // 有提示（失败、空）时提示里的按钮自己拿焦点；读取中墙上是占位格，焦点先放在墙上，歌到了再选格
-    if (tv) {
-        LaunchedEffect(wall, hasSongs, hasMessage, resetKey) {
-            when {
-                hasSongs -> {
-                    snapshotFlow { wall.scene != null && wall.viewport != null }.first { it }
-                    withFrameNanos { }
-                    wall.takeFocus()
-                }
-                !hasMessage -> {
-                    withFrameNanos { }
-                    wall.requestWallFocus()
-                }
-            }
-        }
-    }
     // 整页操作：长按 / 菜单键打开面板时才取，取的是那一刻的状态（这张歌单在不在放、收没收藏）
     val playingHere = currentIndex >= 0
     val menuNow = rememberUpdatedState {
@@ -261,8 +245,8 @@ internal fun CollectionPosterView(
             onSettings = { onSettingsOpenChange(true) },
         )
     }
-    val page: (fromMenu: Boolean) -> WallPageActions? = remember(tv, menuNow) {
-        { fromMenu -> if (tv) WallPageActions({ menuNow.value() }, fromMenu) else null }
+    val page: (fromMenu: Boolean) -> WallPageActions? = remember(menuNow) {
+        { fromMenu -> null }
     }
     val playing = state.playing
     val duration = state.duration
@@ -294,7 +278,6 @@ internal fun CollectionPosterView(
                 onPlay = {
                     ops.playFrom(index)
                     // 这张卡变成正在播放的大卡，“播放”钮没了：焦点交回墙，留在这格
-                    if (tv) wall.requestWallFocus()
                 },
                 onPlayNext = { ops.playNext(index) },
                 onMore = { ops.songActions(index, page(false)) },
@@ -359,7 +342,7 @@ internal fun CollectionPosterView(
             // 电视空闲 6 秒整层浮层淡出（墙的 chromeVisible）；手机 / 平板 4 秒只淡底部工具栏，
             // 和队列海报墙右下角那一排一样（见 PosterWallScreen）——标题胶囊上的返回钮一直留着
             val chromeAlpha = rememberPosterChromeAlpha(wall)
-            val fade = Modifier.graphicsLayer { alpha = if (tv) chromeAlpha.value else 1f }
+            val fade = Modifier.graphicsLayer { alpha = 1f }
             val toolbarShown = wall.chromeVisible
             val toolbarFade = Modifier.graphicsLayer { alpha = chromeAlpha.value }
             // 书本 / 双竖：工具栏收在右页里（约 356dp），平板的 48dp 图标钮会把“播放全部”挤成“播…”，换手机的 40dp

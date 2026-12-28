@@ -361,7 +361,6 @@ private fun LinksCard(openUri: (String) -> Unit) {
     val window = LocalAppWindow.current
     // 上限按设备给，实际尺寸跟着格子宽度收，窄屏上也不会顶出格外
     val qrSize = when {
-        false -> 240.dp
         window.isPhone -> 150.dp
         else -> 200.dp
     }
@@ -476,13 +475,9 @@ private fun UpdateCard(update: UpdateUiState, actions: MusicActions, progress: (
     val downloading = update.phase == UpdatePhase.Downloading || update.phase == UpdatePhase.Verifying
     val ready = update.phase == UpdatePhase.Ready || update.phase == UpdatePhase.WaitingInstaller
     val primaryColors = ButtonDefaults.buttonColors(containerColor = scheme.tertiary, contentColor = scheme.onTertiary)
-    val tv = false
     val installFocus = remember { FocusRequester() }
     // 下载一开始按钮就从卡片里消失，焦点跟着丢了；下载完成后要把焦点放到「重新打开安装器」上，
     // 否则遥控器没有起点，方向键怎么按都落不到按钮上。需要授权时由底部权限卡片接手焦点。
-    LaunchedEffect(tv, update.phase, update.permissionRequired) {
-        if (tv && ready && !update.permissionRequired) installFocus.requestFocusWithRetry()
-    }
     val zone = ZoneId.systemDefault()
     val releaseSummary = remember(info.size, info.publishedAt, zone) {
         "${formatSize(info.size)} · ${formatReleaseDate(info.publishedAt, zone)}"
@@ -556,7 +551,7 @@ private fun UpdateCard(update: UpdateUiState, actions: MusicActions, progress: (
                         mainButton(
                             "重新打开安装器",
                             actions::installUpdate,
-                            if (tv && !update.permissionRequired) Modifier.focusRequester(installFocus) else Modifier,
+                            Modifier,
                         )
                     }
                     update.phase == UpdatePhase.Error -> {

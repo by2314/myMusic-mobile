@@ -103,16 +103,9 @@ fun UpdateOverlay(
     val window = LocalAppWindow.current
     // 只有手机是贴底整宽的一条；平板、折叠屏、电视都靠右下角，别横跨导航栏和播放窗格
     val strip = window.isPhone
-    val tv = false
     val actionFocus = remember { FocusRequester() }
     val failureFocus = remember { FocusRequester() }
     // 浮层出现时原焦点往往已经跟着下载按钮消失，必须重试到卡片真正挂上焦点
-    LaunchedEffect(update.permissionRequired, tv) {
-        if (update.permissionRequired && tv) actionFocus.requestFocusWithRetry()
-    }
-    LaunchedEffect(failure, update.permissionRequired, tv) {
-        if (failure && !update.permissionRequired && tv) failureFocus.requestFocusWithRetry()
-    }
     // 不拦截触摸：只有浮层本身占的位置能点到，其余手势照常落到下面的页面
     Box(Modifier.fillMaxSize()) {
         val slot = Modifier
@@ -186,14 +179,12 @@ private fun UpdateReminderPill(info: UpdateInfo, actions: MusicActions, modifier
 @Composable
 fun UpdatePromptDialog(info: UpdateInfo, silentInstallExpected: Boolean, actions: MusicActions) {
     val scheme = MaterialTheme.colorScheme
-    val tv = false
     val installHint = if (silentInstallExpected) {
         "下载并校验后将尝试直接安装；系统仍要求确认时请点击继续。"
     } else {
         "下载并校验后系统会弹出安装确认，请点击继续。"
     }
     val confirmFocus = remember { FocusRequester() }
-    LaunchedEffect(tv) { if (tv) confirmFocus.requestFocusWithRetry() }
     val zone = remember { ZoneId.systemDefault() }
     val release = remember(info.size, info.publishedAt, zone) {
         buildString {

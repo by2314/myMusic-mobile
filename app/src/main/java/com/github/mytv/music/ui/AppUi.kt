@@ -1153,36 +1153,6 @@ fun PlaylistPickerSheet(
     // 有分组 tab 时先落选中的 tab，按确认键再进列表（见 [enterList]）；
     // 没有 tab 的单曲勾选模式（只有一类歌单）直接落目标行，这一组连一个歌单都没有就落「新建歌单」——
     // 不然面板打开了却拿不到焦点。批量加入模式没有可落的目标行，仍交给方向键自己走
-    androidx.compose.runtime.LaunchedEffect(grouped, creating) {
-        if (true || creating) return@LaunchedEffect
-        if (tabs != null) {
-            tabFocused = false
-            repeat(PickerFocusRetryFrames) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (tabFocused) return@LaunchedEffect
-                runCatching { focusTabs.requestFocus() }
-            }
-            // tab 上要不到焦点时不干等着：面板是单独的窗口，窗口还没拿到输入焦点时对可横向滚动的
-            // tab 行请求焦点会被静默拒绝（重试多久都没用）。退回列表里的目标行，面板照样能直接遥控操作，
-            // 想切分组按一下上键就回到 tab 行
-            if (rowTarget != null) runCatching { focusRow.requestFocus() }
-            return@LaunchedEffect
-        }
-        if (checks == null) return@LaunchedEffect
-        rowFocused = false
-        repeat(PickerFocusRetryFrames) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (rowFocused) return@LaunchedEffect
-            if (rowTarget == null) {
-                // 这一组连一个歌单都没有：等「新建歌单」真的拿到焦点才算完
-                if (newFocused) return@LaunchedEffect
-                runCatching { focusNew.requestFocus() }
-            } else {
-                runCatching { listState.scrollToItem(visible.indexOfFirst { it.id == rowTarget }.coerceAtLeast(0)) }
-                runCatching { focusRow.requestFocus() }
-            }
-        }
-    }
     // 换分组时列表回到顶部：每个 tab 都从第一个看起
     androidx.compose.runtime.LaunchedEffect(selected) {
         runCatching { listState.scrollToItem(0) }
@@ -1225,11 +1195,7 @@ fun PlaylistPickerSheet(
                         providers = tabs.providers,
                         onSelect = tabs.onSelect,
                         counts = tabCounts,
-                        containerColor = if (false) {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         focus = focusTabs,
                         onFocusChange = { tabFocused = it },
                         onConfirm = ::enterList,
@@ -1246,11 +1212,7 @@ fun PlaylistPickerSheet(
                     onClick = { creating = true },
                     modifier = Modifier.fillMaxWidth().then(
                         // 电视上这一行是「这个分组里一个歌单都没有」时的焦点落点，有没有 tab 都要能接
-                        if (false) {
-                            Modifier.focusRequester(focusNew).onFocusChanged { newFocused = it.isFocused }
-                        } else {
-                            Modifier
-                        },
+                        Modifier,
                     ),
                     icon = Icons.Filled.Add,
                     summary = if (checks != null) "建好后直接把这首加进去" else "",

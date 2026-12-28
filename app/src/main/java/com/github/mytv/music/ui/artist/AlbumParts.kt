@@ -226,11 +226,10 @@ internal fun ExpandableText(
 /** 歌手胶囊：头像位用一个小人图标，名字 + 右箭头，点开歌手页。专辑页头部、简介里用。 */
 @Composable
 internal fun ArtistPill(name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val tv = false
     Surface(
         onClick = onClick,
         modifier = modifier
-            .heightIn(min = if (tv) 44.dp else 36.dp)
+            .heightIn(min = 36.dp)
             
             .semantics {
                 role = Role.Button

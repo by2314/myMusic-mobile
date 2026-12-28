@@ -110,7 +110,6 @@ internal fun ColorPickerSheet(
     onDone: (Color) -> Unit,
     onCancel: () -> Unit,
 ) {
-    val tv = false
     // HCT 三个数各存一份，不从颜色反推：超出色域时彩度会被收，反推回来滑块会自己跳
     val start = remember { initial.toHct() }
     var hue by remember { mutableDoubleStateOf(start.hue) }
@@ -178,7 +177,7 @@ internal fun ColorPickerSheet(
                 SwatchRow(recent, current) { pick(it) }
             }
 
-            PickerLabel("调整", if (tv) "左右键每次 ±2，按住加速；上下键换一条" else "按 HCT 计算，明度相同的颜色看上去一样亮")
+            PickerLabel("调整", "按 HCT 计算，明度相同的颜色看上去一样亮")
             val hueFocus = remember { FocusRequester() }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 // 色相条按至少中等彩度画：彩度拉到 0 时也看得出每一段是什么颜色
@@ -200,24 +199,22 @@ internal fun ColorPickerSheet(
             }
             TvDefaultFocus(hueFocus)
 
-            if (!tv) {
-                PickerLabel("十六进制")
-                val valid = parseHexColor(hexField) != null
-                OutlinedTextField(
-                    value = hexField,
-                    onValueChange = { value ->
-                        val trimmed = value.take(7)
-                        hexField = trimmed
-                        if (HEX_PATTERN.matches(trimmed)) parseHexColor(trimmed)?.let { pick(it, fromHex = true) }
-                    },
-                    singleLine = true,
-                    isError = !valid,
-                    supportingText = if (valid) null else ({ Text("写成 #RRGGBB，比如 #2C5F5A") }),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+                        PickerLabel("十六进制")
+            val valid = parseHexColor(hexField) != null
+            OutlinedTextField(
+                value = hexField,
+                onValueChange = { value ->
+                    val trimmed = value.take(7)
+                    hexField = trimmed
+                    if (HEX_PATTERN.matches(trimmed)) parseHexColor(trimmed)?.let { pick(it, fromHex = true) }
+                },
+                singleLine = true,
+                isError = !valid,
+                supportingText = if (valid) null else ({ Text("写成 #RRGGBB，比如 #2C5F5A") }),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             if (pairs) {
                 val ratio = contrastRatio(bg, fg)

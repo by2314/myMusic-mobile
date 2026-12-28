@@ -73,7 +73,6 @@ import com.github.mytv.music.ui.components.requestFocusWithRetry
 @Composable
 fun SourcePickerSheet(state: MusicUiState, actions: MusicActions) {
     val track = state.sourcePickerTrack ?: return
-    val tv = false
     val lxRecords by LxSources.records.collectAsState()
     // 只要有启用的脚本就给洛雪留位：轨道缺的平台变体在点了之后按歌曲信息现配（MatchJob 有缓存）
     val lxAvailable = lxRecords.any { it.enabled }
@@ -107,9 +106,6 @@ fun SourcePickerSheet(state: MusicUiState, actions: MusicActions) {
         subtitle = listOf(track.title, track.artistLabel).filter { it.isNotBlank() }.joinToString(" · "),
     ) {
         // 放在面板内容里：电视上面板是 Dialog，内容要等窗口显示、进场动画开始后才组合，在外面请求时行还没挂上
-        LaunchedEffect(track.id, tv) {
-            if (tv && focusId != null) focus.requestFocusWithRetry()
-        }
         Column(
             Modifier
                 .weight(1f, fill = false)

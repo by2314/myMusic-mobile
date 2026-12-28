@@ -756,7 +756,6 @@ class StageDisplay(
     val textSp: Float,
     /** 减少动态效果（应用设置或系统“移除动画”）。 */
     val reduceMotion: Boolean,
-    val tv: Boolean,
     /** 横向的舞台（平板、电视、横屏）。 */
     val wide: Boolean,
     val insets: StageInsets,
@@ -780,7 +779,7 @@ class StageDisplay(
     }
 
     /** 电视上星星、年轮这类数量按六成画。 */
-    val countScale: Float get() = if (tv) 0.6f else 1f
+    val countScale: Float get() = 1f
 }
 
 /**

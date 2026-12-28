@@ -71,12 +71,11 @@ import kotlin.math.roundToInt
 @Composable
 internal fun rememberFrameTime(clock: SongClock): State<Long> {
     val now = remember { mutableLongStateOf(clock.now()) }
-    val tv = false
-    LaunchedEffect(clock, tv) {
+    LaunchedEffect(clock) {
         while (true) {
             if (clock.playing) {
                 withFrameNanos { frame ->
-                    if (!tv || TvFrameGate.due(frame)) now.longValue = clock.now()
+                    now.longValue = clock.now()
                 }
             } else {
                 now.longValue = clock.now()

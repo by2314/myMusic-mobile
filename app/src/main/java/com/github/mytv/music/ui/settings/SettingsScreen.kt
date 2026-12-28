@@ -208,7 +208,6 @@ internal fun SettingsTwoPane(
     detail: @Composable (section: SettingsSection, open: (SettingsSection) -> Unit) -> Unit,
 ) {
     val window = LocalAppWindow.current
-    val tv = false
     var selected by rememberSaveable(initial) { mutableStateOf(initial) }
     val listed = selected.parent ?: selected
     val requesters = remember { SettingsSection.groups.flatten().associateWith { FocusRequester() } }
@@ -217,23 +216,10 @@ internal fun SettingsTwoPane(
     val bottom = LocalOverlayPadding.current.calculateBottomPadding()
 
     fun focusList(section: SettingsSection) {
-        if (tv) runCatching { requesters.getValue(section).requestFocus() }
     }
 
     // 电视：进来时焦点落在选中项上（直接打开设置时就是第一项“外观”）
-    if (tv) {
-        LaunchedEffect(Unit) {
-            withFrameNanos { }
-            focusList(listed)
-        }
-    }
     // 打开“开源许可 / 隐私说明”后原来获得焦点的行已经不在了，把焦点交给右栏的返回键
-    LaunchedEffect(selected) {
-        if (tv && selected.parent != null) {
-            withFrameNanos { }
-            runCatching { backFocus.requestFocus() }
-        }
-    }
     // 预测性返回：在“开源许可 / 隐私说明”这类子分区上，手势过程中右栏内容跟手右移淡出，松手才退回上一级
     var backProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = selected.parent != null) { events ->
@@ -248,20 +234,12 @@ internal fun SettingsTwoPane(
             backProgress = 0f
         }
     }
-    // 电视：焦点在右栏时返回先回到左栏列表，没有手势，按键返回直接完成
-    PredictiveBackHandler(enabled = tv && detailFocused && selected.parent == null) { events ->
-        try {
-            events.collect { }
-            focusList(listed)
-        } catch (_: CancellationException) {
-        }
-    }
 
     // 书本姿态、双竖：设置列表收到折痕为止，分区内容在折痕另一侧；双横：列表在上屏、内容在下屏
     FoldRow(
         // 电视窗口也可能窄于双栏舒适宽度（640dp 里强开电视布局）：固定 320dp 只给右栏留 176dp，预览卡的字被挤成一列
-        startWidth = if (tv) 320.dp.coerceAtMost((window.widthDp * 0.4f).dp) else 380.dp,
-        modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        startWidth = 380.dp,
+        modifier = Modifier.fillMaxSize().then(Modifier.statusBarsPadding()),
         start = {
             Column(
                 Modifier
@@ -270,16 +248,16 @@ internal fun SettingsTwoPane(
                     .focusRestorer()
                     .verticalScroll(rememberScrollState())
                     .padding(
-                        start = if (tv) 28.dp else 24.dp,
+                        start = 24.dp,
                         end = 16.dp,
-                        top = if (tv) 36.dp else 24.dp,
+                        top = 24.dp,
                         bottom = bottom + 24.dp,
                     ),
             ) {
                 Text(
                     "设置",
                     Modifier.padding(start = 4.dp, bottom = 16.dp),
-                    style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Black,
                 )
                 SettingsGroups(
@@ -290,7 +268,7 @@ internal fun SettingsTwoPane(
                     itemModifier = { section ->
                         Modifier
                             .focusRequester(requesters.getValue(section))
-                            .onFocusChanged { if (tv && it.isFocused && listed != section) selected = section }
+                            .onFocusChanged {  }
                     },
                 )
             }
@@ -300,14 +278,10 @@ internal fun SettingsTwoPane(
                 Modifier
                     .fillMaxHeight()
                     .then(
-                        if (tv) {
-                            Modifier.padding(start = 8.dp, end = 48.dp, top = 36.dp)
-                        } else {
-                            Modifier
-                                .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                                .padding(start = 32.dp, end = 32.dp, top = 24.dp)
-                        },
+                                                Modifier
+                            .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .padding(start = 32.dp, end = 32.dp, top = 24.dp),
                     )
                     .onFocusChanged { detailFocused = it.hasFocus }
                     // 右侧内容跟着手势右移淡出，面板底色不动；进度只重绘图层，不触发重组
@@ -370,7 +344,7 @@ private fun SettingsGroups(
     itemModifier: (SettingsSection) -> Modifier = { Modifier },
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsSection.groupsFor(false).forEach { group ->
+        SettingsSection.groups.forEach { group ->
             SegmentedGroup {
                 group.forEachIndexed { index, section ->
                     val badge = section == SettingsSection.About && overview.updateAvailable

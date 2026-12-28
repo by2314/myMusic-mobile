@@ -275,7 +275,7 @@ private fun TabletopStage(
                 val panelEnd = animateDpAsState(stage.coverEnd, if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(), label = "tabletopClassicEnd")
                 // 动画面板开着、栏右边的歌词不够宽时收起这一栏（按 dp 算：上半屏左右各留 24dp，右边再让开面板）
                 val column = (if (!wide) null else if (stage.custom && !fallback) stage.mode.coverColumn else CoverColumnStyle.Centered)
-                    ?.takeIf { coverColumnFits(it, tabletopSafe(widthDp.toFloat(), stage.coverEnd.value), tabletopSafe(widthDp.toFloat(), stage.coverEnd.value), 1f, tv = false, short = true) }
+                    ?.takeIf { coverColumnFits(it, tabletopSafe(widthDp.toFloat(), stage.coverEnd.value), tabletopSafe(widthDp.toFloat(), stage.coverEnd.value), 1f, short = true) }
                 val lyricStage: @Composable (Modifier) -> Unit = { stageModifier -> LyricStage(
                     mode = stage.mode,
                     lyrics = stage.lyrics,
@@ -411,9 +411,9 @@ private fun TabletopColumn(
         val bottom = 8.dp.toPx() + fade
         val right = width - maxOf(side, panelEnd.value.toPx())
         val safe = Rect(side, fade, right.coerceAtLeast(side), (height - bottom).coerceAtLeast(fade))
-        val metaWidth = coverColumnMetaWidth(column, safe, safe, density, tv = false, short = true).roundToInt().coerceAtLeast(0)
+        val metaWidth = coverColumnMetaWidth(column, safe, safe, density, short = true).roundToInt().coerceAtLeast(0)
         val meta = metaSlot.firstOrNull()?.measure(Constraints(minWidth = metaWidth, maxWidth = metaWidth))
-        val col = coverColumn(column, safe, safe, (meta?.height ?: 0).toFloat(), density, tv = false, short = true)
+        val col = coverColumn(column, safe, safe, (meta?.height ?: 0).toFloat(), density, short = true)
         val end = maxOf(side, width - col.text.left - TabletopLyricsMaxWidth.toPx())
         insets.set(top = fade, bottom = bottom, start = col.text.left, end = end)
         val stagePlaceable = stageSlot.first().measure(Constraints.fixed(width, height))

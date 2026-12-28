@@ -154,13 +154,6 @@ fun AdaptiveSheet(
     }
     var panelHasFocus by remember { mutableStateOf(false) }
     val panelFocus = remember { FocusRequester() }
-    LaunchedEffect(false) {
-        if (true) return@LaunchedEffect
-        // 内容里的 TvDefaultFocus 先拿它指定的目标；300ms 后仍无焦点才落到关闭按钮。
-        // 面板根节点不能做焦点目标：焦点停在外壳时方向键进不了里面的列表。
-        delay(300)
-        if (!panelHasFocus) panelFocus.requestFocusWithRetry()
-    }
     AppDialog(
         onDismissRequest = requestDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -236,16 +229,9 @@ fun AdaptiveSheet(
                 enter = slideInHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { it * toward } + fadeIn(),
                 exit = slideOutHorizontally { it * toward } + fadeOut(),
             ) {
-                val tv = false
-                val panelModifier = if (tv) {
-                    Modifier
-                        .onFocusChanged { panelHasFocus = it.hasFocus }
-                        .focusGroup()
-                } else {
-                    Modifier
-                }
+                val panelModifier = Modifier
                 val insets = when {
-                    tv -> Modifier
+                    false -> Modifier
                     // 上屏底下是铰链，不是导航栏
                     topScreen != null -> Modifier.statusBarsPadding().padding(12.dp)
                     else -> Modifier.statusBarsPadding().navigationBarsPadding().padding(12.dp)
@@ -253,24 +239,24 @@ fun AdaptiveSheet(
                 Surface(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(if (tv) 360.dp else pageWidth?.coerceAtMost(400.dp) ?: 400.dp)
+                        .width(pageWidth?.coerceAtMost(400.dp) ?: 400.dp)
                         .then(panelModifier)
                         .then(insets)
                         .graphicsLayer {
                             alpha = 1f - backProgress
                             translationX = size.width * 0.6f * backProgress * toward
                         },
-                    shape = if (tv) RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp) else RoundedCornerShape(28.dp),
-                    color = if (tv) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shadowElevation = 6.dp,
                 ) {
-                    Column(Modifier.fillMaxSize().padding(top = if (tv) 36.dp else 16.dp, bottom = 16.dp)) {
+                    Column(Modifier.fillMaxSize().padding(top = 16.dp, bottom = 16.dp)) {
                         SheetHeader(
                             title,
                             subtitle,
                             subtitleProvider,
                             requestDismiss,
-                            if (tv) Modifier.focusRequester(panelFocus) else Modifier,
+                            Modifier,
                         )
                         CompositionLocalProvider(LocalSheetClose provides close) { content() }
                     }

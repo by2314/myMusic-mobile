@@ -315,7 +315,7 @@ private fun KugouWelfareLoadingCard() {
 
 @Composable
 private fun tvCardFocus(shape: Shape): Modifier =
-    if (false) Modifier.focusable() else Modifier
+    Modifier
 
 /** 入口卡和页头的摘要：VIP 中 > 今日待领 > 已领 > 未登录。 */
 internal fun kugouWelfareHeadline(kugou: KugouWelfareUi): String {

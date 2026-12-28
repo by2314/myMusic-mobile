@@ -149,18 +149,15 @@ fun CoverStage(
         stage.morphTo(target, spec)
     }
     val spin = !collapsed && !squared && songShape != CoverShapeChoice.Plain && ambientSpinEnabled(playing, reduceMotion)
-    val tv = false
-    LaunchedEffect(stage, spin, reduceMotion, tv) {
+    LaunchedEffect(stage, spin, reduceMotion) {
         when {
             spin -> {
                 var last = withFrameNanos { it }
                 while (true) {
                     withFrameNanos { now ->
                         // 按真实间隔累加角度：电视上隔一帧才转一次，转速不变
-                        if (!tv || TvFrameGate.due(now)) {
-                            stage.angle = advanceSpin(stage.angle, now - last)
-                            last = now
-                        }
+                                                stage.angle = advanceSpin(stage.angle, now - last)
+                        last = now
                     }
                 }
             }

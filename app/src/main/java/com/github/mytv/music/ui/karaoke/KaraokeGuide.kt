@@ -66,7 +66,7 @@ internal fun KaraokeGuideOverlay(onDismiss: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = if (false) 620.dp else 460.dp).fillMaxWidth().heightIn(max = maxHeight),
+            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = maxHeight),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shadowElevation = 8.dp,
@@ -133,7 +133,6 @@ internal fun KaraokeGuideOverlay(onDismiss: () -> Unit) {
             }
         }
     }
-    if (false) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 @Composable

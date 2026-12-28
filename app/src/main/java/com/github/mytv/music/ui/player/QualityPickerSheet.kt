@@ -67,7 +67,6 @@ fun QualityPickerSheet(state: MusicUiState, actions: MusicActions) {
     if (!picker.open) return
     val track = picker.track ?: return
     val source = picker.source ?: return
-    val tv = false
     val transition by CrossfadeStatus.transition.collectAsState()
     val busy = picker.switchingId.isNotBlank()
     val focus = remember { FocusRequester() }
@@ -79,9 +78,6 @@ fun QualityPickerSheet(state: MusicUiState, actions: MusicActions) {
         title = "播放音质",
         subtitle = listOf(track.title, track.artistLabel).filter { it.isNotBlank() }.joinToString(" · "),
     ) {
-        LaunchedEffect(tv, picker.mediaId, picker.resolved) {
-            if (tv && picker.resolved && focusId != null) focus.requestFocusWithRetry()
-        }
         Column(
             Modifier
                 .weight(1f, fill = false)

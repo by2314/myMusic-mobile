@@ -670,7 +670,7 @@ internal fun focusColumnFits(style: CoverColumnStyle, width: Int, height: Int, d
     val left = frame.contentX.toFloat()
     val right = minOf(left + frame.lyricsWidth, width - panel).coerceAtLeast(left)
     val safe = Rect(left, frame.lyricsY.toFloat(), right, (frame.lyricsY + frame.lyricsHeight).toFloat())
-    return coverColumnFits(style, safe, safe, dp, tv = false)
+    return coverColumnFits(style, safe, safe, dp)
 }
 
 private fun focusColumnFits(style: CoverColumnStyle, width: Int, height: Int, dp: Float, estimate: WideEstimate, panel: Float): Boolean =
@@ -792,12 +792,12 @@ private class WideStagePolicy(
         val bookMetaWidth = (cols.left - 48.dp.roundToPx()).coerceAtLeast(0)
         val columnMetaWidth = when {
             book -> bookMetaWidth
-            columnStyle != null -> coverColumnMetaWidth(columnStyle, focusSafe, focusArea, dp, tv = false).roundToInt()
+            columnStyle != null -> coverColumnMetaWidth(columnStyle, focusSafe, focusArea, dp).roundToInt()
             else -> 0
         }
         val columnMeta = measurables[SlotColumnMeta].firstOrNull()?.measure(Constraints(minWidth = columnMetaWidth, maxWidth = columnMetaWidth))
         val metaHeight = (columnMeta?.height ?: 0).toFloat()
-        val col = if (book) null else columnStyle?.let { coverColumn(it, focusSafe, focusArea, metaHeight, dp, tv = false) }
+        val col = if (book) null else columnStyle?.let { coverColumn(it, focusSafe, focusArea, metaHeight, dp) }
         val controls = measurables[SlotBookControls].firstOrNull()?.measure(Constraints(maxWidth = bookMetaWidth))
         val page = if (book) {
             bookLeftPage(cols.left.toFloat(), height.toFloat(), dp, metaHeight, (controls?.height ?: estimate.group).toFloat(), discSlot)

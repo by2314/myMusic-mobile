@@ -32,7 +32,6 @@ internal data class WallConfig(
     val field: WallField,
     val current: Int,
     val follow: Boolean,
-    val isTv: Boolean,
     val drift: Boolean,
     val reduceMotion: Boolean,
     val appending: Boolean,
@@ -74,8 +73,7 @@ internal fun fieldChange(old: WallField, new: WallField): FieldChange = when {
  * 竖直方向还要让出状态栏、详情页顶上的胶囊和底下的工具栏、底部播放条和手势条（合计约 [TABLET_CHROME_HEIGHT]）。
  * 放不下但装得下 451dp 的大卡（横屏平板、600dp 宽的小平板）用 [WallMetrics.ShortTablet]，再小（手机、横屏手机）用手机格距。
  */
-internal fun wallMetricsFor(isTv: Boolean, widthDp: Int, heightDp: Int): WallMetrics = when {
-    isTv -> WallMetrics.Tv
+internal fun wallMetricsFor(widthDp: Int, heightDp: Int): WallMetrics = when {
     min(widthDp, heightDp) >= WallMetrics.Tablet.grownSize + 2 * TABLET_SIDE_MARGIN &&
         heightDp >= WallMetrics.Tablet.grownSize + TABLET_CHROME_HEIGHT -> WallMetrics.Tablet
     min(widthDp, heightDp) >= WallMetrics.ShortTablet.grownSize + 2 * TABLET_SIDE_MARGIN &&
@@ -355,7 +353,7 @@ internal class PosterWallState internal constructor(
             lastTick = clock()
         }
         // 浮层淡出的空闲阈值按设备：电视 6 秒（和起漂一个数），手机 / 平板 4 秒
-        camera.chromeIdleAfter = if (c.isTv) WallCamera.IDLE_CHROME_AFTER else WallCamera.TOUCH_CHROME_AFTER
+        camera.chromeIdleAfter = WallCamera.TOUCH_CHROME_AFTER
         // 面板开、关都算一次操作：关上之后空闲计时从这时算起，不会一关就淡出
         if (prev != null && prev.holdAwake != c.holdAwake) {
             camera.wake()
@@ -582,8 +580,7 @@ internal class PosterWallState internal constructor(
 
     private fun waveStyle(c: WallConfig): WaveStyle = when {
         c.reduceMotion -> WaveStyle.Plain
-        c.isTv -> WaveStyle.Fade
-        else -> WaveStyle.Full
+                else -> WaveStyle.Full
     }
 
     private fun startWave(w: WallWave) {
@@ -659,7 +656,7 @@ internal class PosterWallState internal constructor(
         val s = scene
         val g = s?.grown
         val grownIsOther = g != null && s.songAt(g.bx, g.by, g.slot) != current
-        when (wallBackStep(drifting, focusInside, grownIsOther, focus != null, config?.isTv == true)) {
+        when (wallBackStep(drifting, focusInside, grownIsOther, focus != null)) {
             WallBackStep.Wake -> wake()
             WallBackStep.ReturnFocus -> requestWallFocus()
             WallBackStep.Collapse -> scene = s?.withGrown(null)

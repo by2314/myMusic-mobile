@@ -91,11 +91,6 @@ fun LocalWebDavScreen(
                         "不进同步文件。以后在音乐库同步里选 WebDAV，会直接用这个账号。",
                 )
             }
-            if (false) {
-                item(key = "tv", contentType = "note") {
-                    InfoNote("电视上输入密码不方便：也可以在音乐库同步里选 WebDAV，用手机扫码填好，是同一个账号。")
-                }
-            }
             item(key = "form", contentType = "form") {
                 Column {
                     WebDavForm(

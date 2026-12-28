@@ -274,7 +274,7 @@ private fun SubsonicServerForm(
                     modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
                 ) {
                     Column(
-                        Modifier.padding(if (false) 24.dp else 20.dp),
+                        Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         OutlinedTextField(

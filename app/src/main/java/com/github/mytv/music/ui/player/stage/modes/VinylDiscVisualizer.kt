@@ -175,9 +175,8 @@ private class VinylConfig(settings: SettingValues) {
         discSize = discSize,
         showArm = showArm,
         minDisc = with(density) { MIN_DISC.toPx() },
-        tv = ctx.display.tv,
         area = ctx.display.area(size),
-        edge = with(density) { (if (ctx.display.tv) TV_EDGE else WIDE_EDGE).toPx() },
+        edge = with(density) { WIDE_EDGE.toPx() },
         gutter = with(density) { TEXT_GUTTER.toPx() },
         stageHeight = size.height,
         slot = ctx.display.insets.coverSlot,
@@ -489,7 +488,6 @@ internal fun vinylGeometry(
     discSize: Float,
     showArm: Boolean,
     minDisc: Float,
-    tv: Boolean = false,
     area: Rect = safe,
     edge: Float = 0f,
     gutter: Float = 0f,
@@ -514,11 +512,7 @@ internal fun vinylGeometry(
             .coerceAtLeast(0f)
         val cx = area.left + area.width * (if (discLeft) 0.25f else 0.75f)
         val lowest = safe.top + reach * d + d / 2f
-        val cy = if (tv) {
-            (stageHeight / 2f).coerceIn(lowest, max(lowest, safe.bottom - d / 2f))
-        } else {
-            max(safe.center.y, lowest)
-        }
+        val cy = max(safe.center.y, lowest)
         val disc = Rect(cx - d / 2f, cy - d / 2f, cx + d / 2f, cy + d / 2f)
         val mid = area.center.x
         val text = if (discLeft) {
@@ -906,7 +900,6 @@ internal fun vinylWordScale(ms: Long, startMs: Long, endMs: Long): Float {
 private val MIN_DISC = 64.dp
 
 /** 横屏唱片离可用区左右边至少这么远：电视按屏幕安全边，其余 16dp。 */
-private val TV_EDGE = 48.dp
 private val WIDE_EDGE = 16.dp
 
 /** 横屏歌词离可用区中线的距离。 */

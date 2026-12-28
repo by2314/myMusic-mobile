@@ -288,7 +288,7 @@ fun FavoritesScreen(
     Box(Modifier.fillMaxSize()) {
         PageScaffold(
             title = "喜欢",
-            subtitle = if (false) "${all.size} 首 · 只保存在本机" else "",
+            subtitle = "",
             onBack = onBack,
             actions = {
                 if (!selection.active && songs.isNotEmpty()) SelectionMenu { selection.start() }
@@ -305,7 +305,7 @@ fun FavoritesScreen(
                         onAction = onBrowse,
                     )
                 }
-                window.twoPane -> TwoColumns(padding, if (false) 300.dp else 320.dp, head, list)
+                window.twoPane -> TwoColumns(padding, 320.dp, head, list)
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = padding.withGutter(window.gutter),
@@ -422,29 +422,11 @@ fun HistoryScreen(
     // 按了“撤销”，提示条连同它的按钮一起消失，焦点会掉到导航栏上，等那条写回列表再拉回来
     var refocus by remember { mutableStateOf<Pair<String, String>?>(null) }
     val refocusRow = remember { FocusRequester() }
-    if (false) {
-        LaunchedEffect(refocus, prepared) {
-            val (gone, target) = refocus ?: return@LaunchedEffect
-            val keys = prepared.groups.flatMap { group -> group.items.map { it.first.key } }
-            if (gone.isNotEmpty()) {
-                if (gone in keys) return@LaunchedEffect
-            } else if (target !in keys) {
-                return@LaunchedEffect
-            }
-            if (target in keys) {
-                // 等一帧让那一行挂上请求器再要焦点
-                withFrameNanos { }
-                runCatching { refocusRow.requestFocus() }
-            }
-            refocus = null
-        }
-    }
     val removeOne: (SavedSong, Song) -> Unit = { saved, song ->
-        prepared.keyAfterRemoving(saved.key)?.let { next -> if (false) refocus = saved.key to next }
+        prepared.keyAfterRemoving(saved.key)?.let { next ->  }
         actions.removePlayHistory(saved.key)
         undo.show("已从最近播放删除「${song.title}」") {
             actions.restoreSaved(listOf(saved))
-            if (false) refocus = "" to saved.key
         }
     }
 
@@ -549,7 +531,7 @@ fun HistoryScreen(
     Box(Modifier.fillMaxSize()) {
         PageScaffold(
             title = "最近播放",
-            subtitle = if (false) "只保存在本机" else "",
+            subtitle = "",
             onBack = onBack,
             backFocus = if (historyEmpty) headerBackFocus else null,
             actions = {
@@ -578,7 +560,7 @@ fun HistoryScreen(
                 // 两栏：今天（或最近的一天）在左，更早的在右
                 window.twoPane -> TwoColumns(
                     padding,
-                    if (false) 420.dp else 400.dp,
+                    400.dp,
                     left = {
                         selectionHead()
                         note()
@@ -883,7 +865,7 @@ fun DownloadsScreen(
 
     PageScaffold(
         title = "下载",
-        subtitle = if (false) "失败项点按重试，菜单键删除" else "",
+        subtitle = "",
         onBack = onBack,
         backFocus = if (downloadsEmpty) headerBackFocus else null,
         actions = {
@@ -906,7 +888,7 @@ fun DownloadsScreen(
                     message = "在歌曲菜单里选择下载。下载的歌曲会优先作为本地音源，没网也能播放。",
                 )
             }
-            window.twoPane -> TwoColumns(padding, if (false) 340.dp else 360.dp, summary, doneList)
+            window.twoPane -> TwoColumns(padding, 360.dp, summary, doneList)
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = padding.withGutter(window.gutter),
@@ -1120,7 +1102,7 @@ internal fun TwoColumns(
     FoldRow(
         startWidth = leftWidth,
         modifier = Modifier.fillMaxSize().padding(horizontal = window.gutter),
-        spacing = if (false) 32.dp else 24.dp,
+        spacing = 24.dp,
         start = {
             val pane = LocalFoldPane.current
             LazyColumn(

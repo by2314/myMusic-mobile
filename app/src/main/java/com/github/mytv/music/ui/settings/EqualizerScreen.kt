@@ -155,7 +155,6 @@ fun EqualizerScreen(
                 FilledTonalButton(onClick = actions::saveEqCustom, modifier = Modifier) { Text("保存为自定义") }
             }
         }
-        if (false) item(key = "tvTip", contentType = "note") { SettingsNote("左右键选择频段，上下键调整增益；在最右侧频段再按右键，移到下方按钮。") }
         item(key = "note", contentType = "note") {
             SettingsNote("只作用于这台设备的播放输出，不修改音频文件，也不同步。切换歌曲或音源后保持当前设置。")
         }

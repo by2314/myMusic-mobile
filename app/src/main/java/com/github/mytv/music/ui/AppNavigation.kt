@@ -488,7 +488,7 @@ fun MyMusicApp(model: MusicViewModel) {
                 withDismissAction = true,
                 // 电视上遥控器焦点到不了 Snackbar（播放页、榜单页、歌单页都一样），点不到 ×，
                 // 一直显示就永远关不掉（#140）；电视一律限时自动消失，手机平板能点再留着等用户选
-                duration = if (false) SnackbarDuration.Long else SnackbarDuration.Indefinite,
+                duration = SnackbarDuration.Indefinite,
             )
             if (result == SnackbarResult.ActionPerformed) actions.openDeepLink()
             actions.clearNotice()
@@ -509,7 +509,7 @@ fun MyMusicApp(model: MusicViewModel) {
             dockedNavOnly = hideMiniPlayer && selectionDock == null && state.current != null,
         ) + navInset
         // 横屏和没有固定侧栏的宽页使用悬浮 Dock，原底部播放条此时不再占一排。
-        selectionDock != null && true -> BottomPlayerBarHeight + navInset
+        selectionDock != null -> BottomPlayerBarHeight + navInset
         window.showBottomPlayerBar && state.current != null && !hideMiniPlayer -> 0.dp
         else -> navInset
     }
@@ -526,7 +526,7 @@ fun MyMusicApp(model: MusicViewModel) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     LaunchedEffect(covered) {
-        if (!covered || false) return@LaunchedEffect
+        if ( !covered ) return@LaunchedEffect
         focusManager.clearFocus(force = true)
         keyboard?.hide()
     }
@@ -535,8 +535,8 @@ fun MyMusicApp(model: MusicViewModel) {
     // 海报墙让开右下角的按钮；其余就是普通底栏
     val pillBottom = when {
         playerVisible ->
-            (if (false) 0.dp else navInset) + with(LocalDensity.current) { playerChrome.bottomPx.toDp() }
-        posterVisible -> navInset + if (false) 0.dp else PosterWallBottomChrome
+            (navInset) + with(LocalDensity.current) { playerChrome.bottomPx.toDp() }
+        posterVisible -> navInset + PosterWallBottomChrome
         window.showBottomPlayerBar && state.current != null && selectionDock == null && !hideMiniPlayer -> BottomPlayerBarHeight + navInset
         else -> overlayBottom
     }
@@ -718,7 +718,7 @@ fun MyMusicApp(model: MusicViewModel) {
                     bottom = 8.dp + when {
                         playerVisible -> navInset
                         // 让开海报墙右下角的定位和设置按钮
-                        posterVisible -> navInset + if (false) 0.dp else PosterWallBottomChrome
+                        posterVisible -> navInset + PosterWallBottomChrome
                         window.showBottomPlayerBar && state.current != null && selectionDock == null && !hideMiniPlayer -> BottomPlayerBarHeight + navInset
                         else -> overlayBottom
                     },
@@ -739,7 +739,7 @@ fun MyMusicApp(model: MusicViewModel) {
             PlayerTheme { SleepTimerSheet(state, sleep, actions, onDismiss = { timerOpen = false }) }
         }
         pendingPermission?.let { request ->
-            HarnessPermissionDialog(request, false, harness)
+            HarnessPermissionDialog(request, harness)
         }
         SideEffect {
             com.github.mytv.music.ui.karaoke.KaraokeUi.singSong = { song ->
