@@ -830,8 +830,7 @@ private class RhythmRenderersFactory(
                 arrayOf(
                     vocal,
                     TeeAudioProcessor(analyzer.sink(source)),
-                    VolumeGainAudioProcessor(),
-                    CrossfadeAudioProcessor(crossfadeParams),
+                    AudioPipelineProcessor(crossfadeParams),
                 )
             )
             .build()

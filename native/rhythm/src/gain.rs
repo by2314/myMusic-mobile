@@ -55,7 +55,18 @@ impl GainDsp {
         self.reset_fallback();
     }
 
-    fn reset_fallback(&mut self) {
+    /// 静态增益路径的单样本推进：返回本样本使用的增益（与 process 的平滑顺序一致）。
+    pub(crate) fn static_gain_next(&mut self, target_gain: f32) -> f32 {
+        self.current_gain += (target_gain - self.current_gain) * self.smoothing;
+        self.current_gain
+    }
+
+    /// fallback AGC/限幅路径的单样本增益。
+    pub(crate) fn fallback_gain(&mut self, sample: f32, player_volume: f32) -> f32 {
+        self.next_fallback_gain(sample, player_volume)
+    }
+
+    pub(crate) fn reset_fallback(&mut self) {
         self.rms_env = INITIAL_RMS;
         self.peak_env = 0.0;
         self.agc_gain = 1.0;
@@ -131,7 +142,7 @@ fn coefficient(sample_rate: i32, seconds: f64) -> f32 {
 }
 
 /// Kotlin `Float.roundToInt()` / `Math.round(float)`：四舍五入且 0.5 平局向正无穷取整。
-fn kotlin_round(v: f32) -> i32 {
+pub(crate) fn kotlin_round(v: f32) -> i32 {
     if v.is_nan() {
         return 0;
     }

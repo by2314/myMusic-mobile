@@ -105,9 +105,7 @@ class MicEngine(private val context: Context) {
         }
         var record: AudioRecord? = null
         for (source in sources) {
-            val candidate = runCatching {
-                AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, CHUNK * 8))
-            }.getOrNull()
+            val candidate = createLowLatencyRecord(source, maxOf(minBuffer, CHUNK * 8))
             if (candidate?.state == AudioRecord.STATE_INITIALIZED) {
                 record = candidate
                 break
@@ -122,6 +120,29 @@ class MicEngine(private val context: Context) {
         analysis = Thread({ analyze() }, "karaoke-pitch").apply { start() }
         thread = Thread({ loop(active) }, "karaoke-mic").apply { start() }
         return true
+    }
+
+    private fun createLowLatencyRecord(source: Int, bufferSize: Int): AudioRecord? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val lowLatency = runCatching {
+                AudioRecord.Builder()
+                    .setAudioSource(source)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(bufferSize)
+                    .build()
+            }.getOrNull()
+            if (lowLatency?.state == AudioRecord.STATE_INITIALIZED) return lowLatency
+            lowLatency?.release()
+        }
+        return runCatching {
+            AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
+        }.getOrNull()
     }
 
     fun stop() {

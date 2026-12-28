@@ -46,6 +46,23 @@ object RhythmNative {
         sectionStarts: LongArray,
         sectionEnergies: FloatArray,
     ): Int
+    external fun pipelineCreate(sampleRate: Int, channels: Int, targetGain: Float): Long
+    external fun pipelineDestroy(handle: Long)
+    external fun pipelineConfigure(handle: Long, sampleRate: Int, channels: Int, targetGain: Float)
+    external fun pipelineResetGain(handle: Long, targetGain: Float)
+    external fun pipelineReset(handle: Long, targetGain: Float)
+    external fun pipelineProcess(
+        handle: Long,
+        input: java.nio.ByteBuffer,
+        output: java.nio.ByteBuffer,
+        targetGain: Float,
+        fallback: Boolean,
+        playerVolume: Float,
+        encoding: Int,
+        lowPassHz: Float,
+        highPassHz: Float,
+        echoMix: Float,
+    ): Boolean
 }
 
 data class RhythmFrame(
