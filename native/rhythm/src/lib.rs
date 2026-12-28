@@ -477,11 +477,12 @@ pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_a
     {
         return JNI_FALSE;
     }
-    let mut input = vec![0.0f32; FFT_SIZE];
+    // 实时分析每 33ms 调用一次：用栈上缓冲，避免每次在堆上分配 2048 + 60 个 f32。
+    let mut input = [0.0f32; FFT_SIZE];
     if env.get_float_array_region(&samples, 0, &mut input).is_err() {
         return JNI_FALSE;
     }
-    let mut result = vec![0.0f32; 60];
+    let mut result = [0.0f32; 60];
     engine.analyze(&input, sample_rate_hz as i32, dt_ms as f32, &mut result);
     if env.set_float_array_region(&out, 0, &result).is_err() {
         return JNI_FALSE;
