@@ -1,19 +1,14 @@
 package com.github.mytv.music.playback.karaoke
 
+import com.github.mytv.music.playback.RhythmNative
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * 音准线上的一个音：歌曲时间（毫秒）。[pitch] 是打分用的连续音高（MIDI，带小数：参考人声这一段有声帧的中位数），
@@ -22,10 +17,9 @@ import kotlin.math.sqrt
 data class PitchNote(val startMs: Long, val endMs: Long, val midi: Int, val pitch: Float = midi.toFloat())
 
 /**
- * YIN 基频估计（de Cheveigné & Kawahara 2002）。参数照 TarsosDSP / AllKaraoke 的取值（只参考参数，代码自己写）：
- * 累积均值归一化差函数（CMNDF）里第一个低于 0.20 的谷，在原始差函数上抛物线插值细化周期；
+ * YIN 基频估计（de Cheveigné & Kawahara 2002），核心计算在 Rust 的 `yin.rs` 里（双精度 FFT 算差函数，与原来的 Kotlin 实现逐位一致）。
+ * 参数照 TarsosDSP / AllKaraoke 的取值：CMNDF 里第一个低于 0.20 的谷，在原始差函数上抛物线插值细化周期；
  * 窗 2048 @ 48kHz（约 42.7ms，别的采样率按时长换算），65–1000Hz。
- * 差函数里的互相关用 FFT 算：前半窗放实部、整窗放虚部，一次正变换拆出两边的频谱，相乘后一次逆变换。
  *
  * [analyze] 之后读候选（每个低于阈值的谷一个，按周期从短到长，第 0 个就是「第一个谷」）、[rms]，
  * [periodicityNear] 查某个音高附近的周期性（串音判定用）。同一实例只给一个线程用。
@@ -33,158 +27,51 @@ data class PitchNote(val startMs: Long, val endMs: Long, val midi: Int, val pitc
 internal class Yin(
     val sampleRate: Int,
     val window: Int = windowFor(sampleRate),
-    private val threshold: Double = THRESHOLD,
+    threshold: Double = THRESHOLD,
 ) {
-    private val half = window / 2
-    private val minTau = floor(sampleRate / MAX_HZ).toInt().coerceAtLeast(2)
-    private val maxTau = ceil(sampleRate / MIN_HZ).toInt().coerceAtMost(half - 2)
-    private val size = Integer.highestOneBit((window - 1).coerceAtLeast(1)) shl 1
-    private val fft = DoubleFft(size)
-    private val re = DoubleArray(size)
-    private val im = DoubleArray(size)
-    private val energy = DoubleArray(window + 1)
-    private val diff = DoubleArray(half)
-    private val cmndf = DoubleArray(half)
-    private val hz = FloatArray(MAX_CANDIDATES)
-    private val value = FloatArray(MAX_CANDIDATES)
-    private var analyzed = false
-
-    // 这一次分析的窗（细化周期时要回去看原始样本）
-    private var source = FloatArray(0)
-    private var sourceOffset = 0
+    private val handle = RhythmNative.yinCreate(sampleRate, window, threshold).also {
+        check(it != 0L) { "Rust YIN init failed" }
+    }
 
     /** 上一次 [analyze] 的候选个数。 */
     var candidates = 0
         private set
 
     /** 上一次 [analyze] 整窗的均方根，约 0..1。 */
-    var rms = 0f
-        private set
+    val rms: Float get() = RhythmNative.yinRms(handle)
 
-    fun candidateHz(i: Int): Float = hz[i]
+    fun candidateHz(i: Int): Float = RhythmNative.yinCandidateHz(handle, i)
 
-    fun candidateMidi(i: Int): Float = midiOf(hz[i].toDouble())
+    fun candidateMidi(i: Int): Float = midiOf(candidateHz(i).toDouble())
 
     /** 候选那个谷的 CMNDF 值（越小越像周期信号）。 */
-    fun candidateValue(i: Int): Float = value[i]
+    fun candidateValue(i: Int): Float = RhythmNative.yinCandidateValue(handle, i)
 
     /**
      * 分析 [samples] 里从 [offset] 起的一窗，返回候选个数。整窗均方根低于 [minRms] 时不做变换直接返回 0
      * （静音、底噪省掉 FFT），[rms] 照样更新。
      */
     fun analyze(samples: FloatArray, offset: Int, minRms: Float = 0f): Int {
-        candidates = 0
-        analyzed = false
-        var sum = 0.0
-        energy[0] = 0.0
-        for (i in 0 until window) {
-            val v = samples[offset + i].toDouble()
-            sum += v * v
-            energy[i + 1] = sum
-        }
-        rms = sqrt(sum / window).toFloat()
-        if (sum < SILENT_ENERGY * window || rms < minRms) return 0
-        for (i in 0 until size) {
-            re[i] = if (i < half) samples[offset + i].toDouble() else 0.0
-            im[i] = if (i < window) samples[offset + i].toDouble() else 0.0
-        }
-        fft.transform(re, im, inverse = false)
-        // Z = A + iX：A_k = (Z_k + conj Z_−k) / 2，X_k = (Z_k − conj Z_−k) / 2i；互相关的频谱 P_k = conj(A_k) · X_k
-        val mask = size - 1
-        for (k in 0..size / 2) {
-            val j = (size - k) and mask
-            val zr = re[k]
-            val zi = im[k]
-            val wr = re[j]
-            val wi = im[j]
-            val ar = (zr + wr) * 0.5
-            val ai = (zi - wi) * 0.5
-            val xr = (zi + wi) * 0.5
-            val xi = (wr - zr) * 0.5
-            val pr = ar * xr + ai * xi
-            val pi = ar * xi - ai * xr
-            re[k] = pr
-            im[k] = pi
-            re[j] = pr
-            im[j] = -pi
-        }
-        fft.transform(re, im, inverse = true)
-        val e0 = energy[half]
-        val last = minOf(half - 1, maxTau + 1)
-        diff[0] = 0.0
-        cmndf[0] = 1.0
-        var running = 0.0
-        for (tau in 1..last) {
-            val r = re[tau] / size
-            val d = (e0 + energy[tau + half] - energy[tau] - 2.0 * r).coerceAtLeast(0.0)
-            diff[tau] = d
-            running += d
-            cmndf[tau] = if (running > 0.0) d * tau / running else 1.0
-        }
-        analyzed = true
-        source = samples
-        sourceOffset = offset
-        var tau = minTau
-        while (tau <= maxTau && candidates < MAX_CANDIDATES) {
-            if (cmndf[tau] < threshold) {
-                while (tau + 1 <= maxTau && cmndf[tau + 1] < cmndf[tau]) tau++
-                record(tau)
-                while (tau <= maxTau && cmndf[tau] < threshold) tau++
-            } else {
-                tau++
-            }
-        }
+        candidates = RhythmNative.yinAnalyze(handle, samples, offset, minRms)
         return candidates
-    }
-
-    private fun record(tau: Int) {
-        // 抛物线插值在原始差函数上做（CMNDF 按周期归一化过，谷底会稍微偏），并且把求和拉长到整窗剩下的部分：
-        // 找谷用 YIN 的半窗，细化时多用的样本能压住伴奏 / 串音和人声之间的拍频把谷底拽偏（低音尤其明显）
-        val length = window - tau - 1
-        val s0 = lagDifference(tau - 1, length)
-        val s1 = lagDifference(tau, length)
-        val s2 = lagDifference(tau + 1, length)
-        val curvature = s0 - 2.0 * s1 + s2
-        val shift = if (curvature > 1e-12) ((s0 - s2) / (2.0 * curvature)).coerceIn(-1.0, 1.0) else 0.0
-        hz[candidates] = (sampleRate / (tau + shift)).toFloat()
-        value[candidates] = cmndf[tau].toFloat()
-        candidates++
-    }
-
-    /** 窗里前 [length] 个样本和挪 [lag] 之后的差的平方和。 */
-    private fun lagDifference(lag: Int, length: Int): Double {
-        val x = source
-        val base = sourceOffset
-        var sum = 0.0
-        for (j in base until base + length) {
-            val d = x[j].toDouble() - x[j + lag]
-            sum += d * d
-        }
-        return sum
     }
 
     /**
      * 上一窗在 [midi] 这个音高（±[cents] 音分）对应的周期上有多「周期」：这段周期里 CMNDF 的最小值，
      * 越小越像。没分析过（静音）或周期超出范围时是 1。
      */
-    fun periodicityNear(midi: Float, cents: Float): Float {
-        if (!analyzed || midi.isNaN()) return 1f
-        val center = sampleRate / hzOf(midi)
-        val ratio = 2.0.pow(cents / 1200.0)
-        val from = floor(center / ratio).toInt().coerceAtLeast(minTau)
-        val to = ceil(center * ratio).toInt().coerceAtMost(maxTau)
-        if (from > to) return 1f
-        var best = 1.0
-        for (tau in from..to) if (cmndf[tau] < best) best = cmndf[tau]
-        return best.toFloat()
+    fun periodicityNear(midi: Float, cents: Float): Float =
+        RhythmNative.yinPeriodicityNear(handle, midi, cents)
+
+    @Suppress("DEPRECATION")
+    protected fun finalize() {
+        RhythmNative.yinDestroy(handle)
     }
 
     companion object {
         const val THRESHOLD = 0.20
         const val MIN_HZ = 65.0
         const val MAX_HZ = 1000.0
-        private const val MAX_CANDIDATES = 8
-        private const val SILENT_ENERGY = 1e-10
 
         /** 窗长：2048 @ 48kHz 的时长（约 42.7ms）换算到 [sampleRate]，取偶数。 */
         fun windowFor(sampleRate: Int): Int = (((sampleRate * 2048L + 24_000) / 48_000).toInt() and 1.inv()).coerceAtLeast(64)
@@ -203,58 +90,6 @@ internal class Yin(
 
         /** 均方根（约 0..1）换成 dBFS；静音是 −120。 */
         fun dbOf(rms: Float): Float = if (rms > 1e-6f) (20.0 * log10(rms.toDouble())).toFloat() else -120f
-    }
-}
-
-/** 基 2 复数 FFT（双精度），原地变换。YIN 的差函数要两个大数相减，单精度会吃掉谷底。 */
-private class DoubleFft(private val n: Int) {
-    private val cosTable = DoubleArray(n / 2)
-    private val sinTable = DoubleArray(n / 2)
-    private val reversed = IntArray(n)
-
-    init {
-        require(n >= 2 && n and (n - 1) == 0) { "FFT 长度必须是 2 的幂：$n" }
-        for (i in 0 until n / 2) {
-            val angle = -2.0 * PI * i / n
-            cosTable[i] = cos(angle)
-            sinTable[i] = sin(angle)
-        }
-        val bits = Integer.numberOfTrailingZeros(n)
-        for (i in 0 until n) reversed[i] = Integer.reverse(i) ushr (32 - bits)
-    }
-
-    /** [inverse] 为 true 时做逆变换，不除以 n。 */
-    fun transform(re: DoubleArray, im: DoubleArray, inverse: Boolean) {
-        for (i in 0 until n) {
-            val j = reversed[i]
-            if (j > i) {
-                val tr = re[i]; re[i] = re[j]; re[j] = tr
-                val ti = im[i]; im[i] = im[j]; im[j] = ti
-            }
-        }
-        var size = 2
-        while (size <= n) {
-            val half = size / 2
-            val step = n / size
-            var start = 0
-            while (start < n) {
-                var k = 0
-                for (j in start until start + half) {
-                    val wr = cosTable[k]
-                    val wi = if (inverse) -sinTable[k] else sinTable[k]
-                    val l = j + half
-                    val tr = re[l] * wr - im[l] * wi
-                    val ti = re[l] * wi + im[l] * wr
-                    re[l] = re[j] - tr
-                    im[l] = im[j] - ti
-                    re[j] += tr
-                    im[j] += ti
-                    k += step
-                }
-                start += size
-            }
-            size *= 2
-        }
     }
 }
 

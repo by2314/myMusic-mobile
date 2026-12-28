@@ -3,7 +3,7 @@
 //! Kotlin FFT/array overhead from the render thread.
 
 use jni::objects::{JDoubleArray, JFloatArray, JClass};
-use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jdouble, jint, jlong, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::f64::consts::PI;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -86,6 +86,7 @@ impl CenterDsp {
     }
 
     /// Analyze one frame, accumulating the synthesized center into `ola`.
+    #[cfg(test)]
     pub fn analyze(&mut self, frame_l: &[f32], frame_r: &[f32], ola: &mut [f32]) {
         let n = self.n;
         if frame_l.len() < n || frame_r.len() < n || ola.len() < n {
@@ -273,7 +274,7 @@ pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_c
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_centerAnalyze(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     handle: jlong,
     frame_l: JFloatArray,

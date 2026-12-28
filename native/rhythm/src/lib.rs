@@ -10,6 +10,7 @@ mod center;
 mod gain;
 mod lyrics;
 mod pipeline;
+mod yin;
 
 const FFT_SIZE: usize = 2048;
 const HALF_FFT: usize = FFT_SIZE / 2;

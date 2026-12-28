@@ -12,6 +12,7 @@ use std::slice;
 
 use crate::gain::{kotlin_round, GainDsp};
 
+#[cfg(test)]
 const PCM_16BIT: i32 = 2;
 const PCM_FLOAT: i32 = 4;
 const ECHO_FEEDBACK: f32 = 0.35;

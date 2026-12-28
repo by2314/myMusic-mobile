@@ -73,6 +73,13 @@ object RhythmNative {
         ola: FloatArray,
         out: DoubleArray,
     ): Boolean
+    external fun yinCreate(sampleRate: Int, window: Int, threshold: Double): Long
+    external fun yinDestroy(handle: Long)
+    external fun yinAnalyze(handle: Long, samples: FloatArray, offset: Int, minRms: Float): Int
+    external fun yinRms(handle: Long): Float
+    external fun yinCandidateHz(handle: Long, index: Int): Float
+    external fun yinCandidateValue(handle: Long, index: Int): Float
+    external fun yinPeriodicityNear(handle: Long, midi: Float, cents: Float): Float
 }
 
 data class RhythmFrame(
