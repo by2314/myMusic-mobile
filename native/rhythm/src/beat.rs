@@ -197,6 +197,10 @@ impl BeatTracker {
         out[5] = if self.downbeat_clear { 1.0 } else { 0.0 };
     }
 
+    pub fn strengths(&self) -> (&[i64], &[f32]) {
+        (&self.strength_index, &self.strength_value)
+    }
+
     fn write(&mut self, o: f32, b: f32) {
         let idx = (self.written as usize) % self.size;
         self.onset[idx] = o;

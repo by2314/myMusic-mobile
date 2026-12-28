@@ -4,7 +4,9 @@ use jni::JNIEnv;
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 
+mod automix;
 mod beat;
+mod gain;
 mod lyrics;
 
 const FFT_SIZE: usize = 2048;

@@ -16,14 +16,8 @@ import com.github.mytv.music.data.Song
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import kotlin.math.abs
-import kotlin.math.log10
-import kotlin.math.max
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /**
  * 智能过渡的离线分析：把下一首完整解码成 PCM，算出拍网格、响度、调性、首尾静音和段落。
@@ -73,16 +67,20 @@ class AutomixAnalyzer(
             val bytes = copyAudio(song, temp)
             if (bytes <= 0L) return
             val features = decodeAndMeasure(temp) ?: return
-            if (features.durationMs < MIN_DURATION_MS) return
-            val analysis = features.toAnalysis(song.key, System.currentTimeMillis())
-            runBlocking { store.put(analysis) }
-            AppLog.i(
-                "Automix",
-                "分析完成《${song.title}》：${"%.0f".format(analysis.bpm)} BPM · " +
-                    "${keyLabel(analysis.keyIndex, analysis.keyMinor)} · ${"%.1f".format(analysis.loudnessDb)} dBFS · " +
-                    "前奏 ${analysis.introMs / 1000}s / 尾奏 ${analysis.outroMs / 1000}s · " +
-                    "置信度 ${"%.2f".format(analysis.beatGrid.confidence)}",
-            )
+            try {
+                if (features.durationMs < MIN_DURATION_MS) return
+                val analysis = features.toAnalysis(song.key, System.currentTimeMillis())
+                runBlocking { store.put(analysis) }
+                AppLog.i(
+                    "Automix",
+                    "分析完成《${song.title}》：${"%.0f".format(analysis.bpm)} BPM · " +
+                        "${keyLabel(analysis.keyIndex, analysis.keyMinor)} · ${"%.1f".format(analysis.loudnessDb)} dBFS · " +
+                        "前奏 ${analysis.introMs / 1000}s / 尾奏 ${analysis.outroMs / 1000}s · " +
+                        "置信度 ${"%.2f".format(analysis.beatGrid.confidence)}",
+                )
+            } finally {
+                features.close()
+            }
         } finally {
             runCatching { temp.delete() }
         }
@@ -151,6 +149,7 @@ class AutomixAnalyzer(
     private fun decodeAndMeasure(file: File): OfflineFeatures? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
+        var features: OfflineFeatures? = null
         return try {
             extractor.setDataSource(file.absolutePath)
             var trackIndex = -1
@@ -175,7 +174,7 @@ class AutomixAnalyzer(
             var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
             var encoding = AudioFormat.ENCODING_PCM_16BIT
-            val features = OfflineFeatures(sampleRate, channels)
+            val offline = OfflineFeatures(sampleRate, channels).also { features = it }
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
@@ -204,7 +203,7 @@ class AutomixAnalyzer(
                         } else {
                             AudioFormat.ENCODING_PCM_16BIT
                         }
-                        features.configure(sampleRate, channels)
+                        offline.configure(sampleRate, channels)
                     }
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                     MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
@@ -213,15 +212,16 @@ class AutomixAnalyzer(
                         if (buffer != null && info.size > 0) {
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
-                            features.push(buffer, encoding)
+                            offline.push(buffer, encoding)
                         }
                         decoder.releaseOutputBuffer(outIndex, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                     }
                 }
             }
-            features.finish()
+            features!!.finish()
         } catch (error: Throwable) {
+            features?.close()
             AppLog.w("Automix", "解码失败：${error.javaClass.simpleName}: ${error.message?.take(120)}")
             null
         } finally {
@@ -238,223 +238,78 @@ class AutomixAnalyzer(
 }
 
 /**
- * 流式特征：每 1/30 秒取最近 2048 个样本过一遍 [RhythmAnalysis]，喂 [BeatTracker]；
- * 同时累计响度、调性和每一跳的能量。分析线程独占，不做同步。
+ * 流式特征：PCM 解码下混、2048 窗口 RMS、谱通量/色度分析、节拍跟踪与调性估计全部在 Rust
+ *（native/rhythm/src/automix.rs）内完成，每次 MediaCodec 输出 ByteBuffer 只走一次 JNI。
  */
 private class OfflineFeatures(sampleRate: Int, channels: Int) {
-    private var rate = sampleRate
-    private var channelCount = channels
-    private var hop = max(1, sampleRate / 30)
-    private val ring = FloatArray(RHYTHM_FFT_SIZE)
-    private var ringPos = 0
-    private var ringCount = 0
-    private var sinceHop = 0
-    private var sampleIndex = 0L
-    private var loudnessSquares = 0.0
-    private var sampleTotal = 0L
+    private var handle = RhythmNative.automixCreate(sampleRate, channels.coerceAtLeast(1))
 
-    private var analysis = RhythmAnalysis()
-    private var tracker = BeatTracker(30.0)
-    private var lastRms = 0f
-
-    private val windowScratch = FloatArray(RHYTHM_FFT_SIZE)
-    private val chroma = DoubleArray(12)
-    private val chromaBase = DoubleArray(12)
-    private val chromaScratch = DoubleArray(12)
-
-    private val levels = ArrayList<Float>(4096)
-    private var firstActiveMs = -1L
-    private var lastActiveMs = 0L
+    private val meta = DoubleArray(8)
+    private val beatOut = DoubleArray(6)
+    private val strengthIdx = LongArray(64)
+    private val strengthVal = FloatArray(64)
+    private val sectionStarts = LongArray(64)
+    private val sectionEnergies = FloatArray(64)
 
     fun configure(sampleRate: Int, channels: Int) {
-        if (sampleRate == rate && channels == channelCount) return
-        syncChroma()
-        for (i in 0 until 12) chromaBase[i] = chroma[i]
-        rate = sampleRate
-        channelCount = channels.coerceAtLeast(1)
-        hop = max(1, rate / 30)
-        analysis = RhythmAnalysis()
-        tracker = BeatTracker(30.0)
-        ringPos = 0
-        ringCount = 0
-        sinceHop = 0
-    }
-
-    /** 把 Rust 侧累计的色度能量读出来，和换采样率前留下的那一份相加。 */
-    private fun syncChroma() {
-        if (!analysis.readChroma(chromaScratch)) return
-        for (i in 0 until 12) chroma[i] = chromaBase[i] + chromaScratch[i]
+        RhythmNative.automixConfigure(handle, sampleRate, channels.coerceAtLeast(1))
     }
 
     fun push(buffer: ByteBuffer, encoding: Int) {
-        val input = buffer.order(ByteOrder.nativeOrder())
-        when (encoding) {
-            AudioFormat.ENCODING_PCM_FLOAT -> while (input.remaining() >= 4 * channelCount) {
-                var mixed = 0f
-                repeat(channelCount) { mixed += input.float }
-                pushSample(mixed / channelCount)
-            }
-            AudioFormat.ENCODING_PCM_8BIT -> while (input.remaining() >= channelCount) {
-                var mixed = 0f
-                repeat(channelCount) { mixed += ((input.get().toInt() and 0xFF) - 128) / 128f }
-                pushSample(mixed / channelCount)
-            }
-            else -> while (input.remaining() >= 2 * channelCount) {
-                var mixed = 0f
-                repeat(channelCount) { mixed += input.short / 32768f }
-                pushSample(mixed / channelCount)
-            }
-        }
-    }
-
-    private fun pushSample(sample: Float) {
-        val value = sample.coerceIn(-1f, 1f)
-        loudnessSquares += value.toDouble() * value
-        sampleTotal++
-        sampleIndex++
-        ring[ringPos] = value
-        ringPos = (ringPos + 1) % RHYTHM_FFT_SIZE
-        if (ringCount < RHYTHM_FFT_SIZE) ringCount++
-        sinceHop++
-        if (ringCount < RHYTHM_FFT_SIZE || sinceHop < hop) return
-        sinceHop -= hop
-        analyseWindow()
-    }
-
-    private fun analyseWindow() {
-        for (i in 0 until RHYTHM_FFT_SIZE) {
-            windowScratch[i] = ring[(ringPos + i) % RHYTHM_FFT_SIZE]
-        }
-        var squares = 0f
-        for (sample in windowScratch) squares += sample * sample
-        lastRms = sqrt(squares / RHYTHM_FFT_SIZE)
-        val endS = sampleIndex.toDouble() / rate
-        val frame = analysis.analyzePcm(windowScratch, rate, 1000f / 30f)
-        tracker.push(endS, frame.fluxBass, frame.fluxMid)
-        levels += frame.loudness
-        if (lastRms >= ACTIVE_RMS) {
-            val endMs = (endS * 1000).toLong()
-            if (firstActiveMs < 0) firstActiveMs = (endMs - RHYTHM_FFT_SIZE * 1000L / rate).coerceAtLeast(0)
-            lastActiveMs = endMs
-        }
+        RhythmNative.automixPushBuffer(handle, buffer, encoding)
     }
 
     fun finish(): OfflineFeatures = this
 
-    val durationMs: Long get() = sampleTotal * 1000L / rate
+    val durationMs: Long get() = if (handle != 0L) RhythmNative.automixDurationMs(handle) else 0L
 
     fun toAnalysis(songKey: String, now: Long): AutomixAnalysis {
-        syncChroma()
-        val grid = tracker.grid()
-        val (keyIndex, minor, keyConfidence) = estimateKey(chroma)
+        val sectionCount = RhythmNative.automixFinish(
+            handle, meta, beatOut, strengthIdx, strengthVal, sectionStarts, sectionEnergies,
+        ).coerceIn(0, MAX_SECTIONS)
+        val strengthCount = meta[7].toInt().coerceIn(0, 64)
+        val grid = BeatGrid(
+            periodS = beatOut[0],
+            t0S = beatOut[1],
+            k0 = beatOut[2].toLong(),
+            confidence = beatOut[3].toFloat(),
+            downbeat = beatOut[4].toInt(),
+            downbeatClear = beatOut[5] != 0.0,
+            strengthIndex = strengthIdx.copyOf(strengthCount),
+            strengthValue = strengthVal.copyOf(strengthCount),
+        )
+        val sections = ArrayList<AutomixSection>(sectionCount)
+        for (i in 0 until sectionCount) {
+            sections += AutomixSection(sectionStarts[i], sectionEnergies[i])
+        }
         return AutomixAnalysis(
             songKey = songKey,
-            durationMs = durationMs,
+            durationMs = meta[0].toLong(),
             beatGrid = grid,
-            loudnessDb = if (sampleTotal > 0) (10.0 * log10((loudnessSquares / sampleTotal).coerceAtLeast(1e-12))).toFloat() else -120f,
-            keyIndex = keyIndex,
-            keyMinor = minor,
-            keyConfidence = keyConfidence,
-            introMs = if (firstActiveMs >= 0) firstActiveMs else 0L,
-            outroMs = if (lastActiveMs > 0) lastActiveMs else durationMs,
-            sections = segment(grid),
+            loudnessDb = meta[1].toFloat(),
+            keyIndex = meta[2].toInt(),
+            keyMinor = meta[3] != 0.0,
+            keyConfidence = meta[4].toFloat(),
+            introMs = meta[5].toLong(),
+            outroMs = meta[6].toLong(),
+            sections = sections,
             updatedAt = now,
         )
     }
 
-    /** 有可信拍网格就按 8 小节的段落取平均能量，没有就按 30 秒切。 */
-    private fun segment(grid: BeatGrid): List<AutomixSection> {
-        if (levels.isEmpty()) return emptyList()
-        val hopS = hop.toDouble() / rate
-        val blocks = ArrayList<AutomixSection>()
-        if (grid.periodS > 0.0 && grid.confidence >= 0.4f) {
-            val blockS = grid.periodS * 32
-            var start = if (grid.t0S.isFinite()) max(0.0, grid.t0S) else 0.0
-            while (start < durationMs / 1000.0 - 1.0 && blocks.size < MAX_SECTIONS) {
-                blocks += AutomixSection((start * 1000).roundToInt().toLong(), blockEnergy(start, blockS, hopS))
-                start += blockS
-            }
-        } else {
-            val blockS = 30.0
-            var start = 0.0
-            while (start < durationMs / 1000.0 - 1.0 && blocks.size < MAX_SECTIONS) {
-                blocks += AutomixSection((start * 1000).roundToInt().toLong(), blockEnergy(start, blockS, hopS))
-                start += blockS
-            }
+    fun close() {
+        if (handle != 0L) {
+            RhythmNative.automixDestroy(handle)
+            handle = 0L
         }
-        val peak = blocks.maxOfOrNull { it.energy } ?: 0f
-        if (peak <= 0.001f) return emptyList()
-        return blocks.map { it.copy(energy = (it.energy / peak).coerceIn(0f, 1f)) }
     }
 
-    private fun blockEnergy(startS: Double, blockS: Double, hopS: Double): Float {
-        val from = (startS / hopS).toInt().coerceIn(0, levels.lastIndex)
-        val to = ((startS + blockS) / hopS).toInt().coerceIn(from, levels.lastIndex)
-        var sum = 0f
-        for (i in from..to) sum += levels[i]
-        return sum / (to - from + 1)
-    }
-
-    private fun estimateKey(chroma: DoubleArray): Triple<Int, Boolean, Float> = estimateKeyFromChroma(chroma)
+    @Suppress("DEPRECATION")
+    protected fun finalize() = close()
 
     private companion object {
-        /** 起奏检测用的有效声音门槛：约 -44 dBFS。 */
-        const val ACTIVE_RMS = 0.006f
         const val MAX_SECTIONS = 64
     }
-}
-
-/** Krumhansl-Kessler 调性轮廓。 */
-private val MAJOR_PROFILE = doubleArrayOf(
-    6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
-)
-private val MINOR_PROFILE = doubleArrayOf(
-    6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
-)
-
-/** 12 个半音的色度能量 → 最可能的调（根音、是否小调、置信度 0..1）。 */
-internal fun estimateKeyFromChroma(chroma: DoubleArray): Triple<Int, Boolean, Float> {
-    val total = chroma.sum()
-    if (total <= 1e-9) return Triple(-1, false, 0f)
-    val normalized = DoubleArray(12) { chroma[it] / total }
-    var bestMajor = -1
-    var bestMajorScore = Double.NEGATIVE_INFINITY
-    var bestMinor = -1
-    var bestMinorScore = Double.NEGATIVE_INFINITY
-    for (root in 0 until 12) {
-        val major = keyCorrelation(normalized, root, MAJOR_PROFILE)
-        val minor = keyCorrelation(normalized, root, MINOR_PROFILE)
-        if (major > bestMajorScore) { bestMajorScore = major; bestMajor = root }
-        if (minor > bestMinorScore) { bestMinorScore = minor; bestMinor = root }
-    }
-    val minor = bestMinorScore > bestMajorScore
-    val best = if (minor) bestMinorScore else bestMajorScore
-    val second = if (minor) bestMajorScore else bestMinorScore
-    val confidence = ((best - second) / max(0.05, abs(best))).coerceIn(0.0, 1.0).toFloat()
-    return Triple(if (minor) bestMinor else bestMajor, minor, confidence)
-}
-
-private fun keyCorrelation(chroma: DoubleArray, root: Int, profile: DoubleArray): Double {
-    var meanChroma = 0.0
-    var meanProfile = 0.0
-    for (i in 0 until 12) {
-        meanChroma += chroma[i]
-        meanProfile += profile[i]
-    }
-    meanChroma /= 12
-    meanProfile /= 12
-    var numerator = 0.0
-    var chromaVar = 0.0
-    var profileVar = 0.0
-    for (i in 0 until 12) {
-        val c = chroma[(root + i) % 12] - meanChroma
-        val p = profile[i] - meanProfile
-        numerator += c * p
-        chromaVar += c * c
-        profileVar += p * p
-    }
-    val denominator = sqrt(chromaVar * profileVar)
-    return if (denominator > 1e-9) numerator / denominator else 0.0
 }
 
 private val KEY_NAMES = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")

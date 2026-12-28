@@ -19,6 +19,33 @@ object RhythmNative {
     external fun reset(handle: Long)
     external fun analyze(handle: Long, samples: FloatArray, sampleRateHz: Int, dtMs: Float, out: FloatArray): Boolean
     external fun chroma(handle: Long, out: DoubleArray): Boolean
+    external fun gainCreate(sampleRate: Int, targetGain: Float): Long
+    external fun gainDestroy(handle: Long)
+    external fun gainConfigure(handle: Long, sampleRate: Int, targetGain: Float)
+    external fun gainReset(handle: Long, targetGain: Float)
+    external fun gainProcess(
+        handle: Long,
+        input: java.nio.ByteBuffer,
+        output: java.nio.ByteBuffer,
+        targetGain: Float,
+        fallback: Boolean,
+        playerVolume: Float,
+        encoding: Int,
+    ): Boolean
+    external fun automixCreate(sampleRate: Int, channels: Int): Long
+    external fun automixDestroy(handle: Long)
+    external fun automixConfigure(handle: Long, sampleRate: Int, channels: Int)
+    external fun automixPushBuffer(handle: Long, buffer: java.nio.ByteBuffer, encoding: Int): Int
+    external fun automixDurationMs(handle: Long): Long
+    external fun automixFinish(
+        handle: Long,
+        meta: DoubleArray,
+        beatOut: DoubleArray,
+        strengthIdx: LongArray,
+        strengthVal: FloatArray,
+        sectionStarts: LongArray,
+        sectionEnergies: FloatArray,
+    ): Int
 }
 
 data class RhythmFrame(
