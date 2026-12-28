@@ -262,15 +262,28 @@ class RhythmAnalyzer {
                 samplesUntilHop = hopSamples
             }
             val input = buffer.asReadOnlyBuffer().order(ByteOrder.nativeOrder())
-            while (input.remaining() >= frameBytes) {
-                var mixed = 0f
-                repeat(channelCount) {
-                    mixed += when (encoding) {
-                        C.ENCODING_PCM_16BIT -> (input.short / 32768f).coerceIn(-1f, 1f)
-                        else -> input.float.coerceIn(-1f, 1f)
+            val invChannels = 1f / channelCount
+            if (encoding == C.ENCODING_PCM_16BIT) {
+                val scale = invChannels / 32768f
+                while (input.remaining() >= frameBytes) {
+                    var mixed = 0f
+                    var channel = 0
+                    while (channel < channelCount) {
+                        mixed += input.short
+                        channel++
                     }
+                    appendSample(mixed * scale, currentGeneration)
                 }
-                appendSample(mixed / channelCount, currentGeneration)
+            } else {
+                while (input.remaining() >= frameBytes) {
+                    var mixed = 0f
+                    var channel = 0
+                    while (channel < channelCount) {
+                        mixed += input.float.coerceIn(-1f, 1f)
+                        channel++
+                    }
+                    appendSample(mixed * invChannels, currentGeneration)
+                }
             }
         }
     }
@@ -278,7 +291,7 @@ class RhythmAnalyzer {
     private fun appendSample(sample: Float, currentGeneration: Int) {
         streamFrames++
         ring[ringWrite] = sample
-        ringWrite = (ringWrite + 1) % ring.size
+        ringWrite = (ringWrite + 1) and (ring.size - 1)
         if (ringSize < ring.size) ringSize++
         if (ringSize < ring.size) return
         if (--samplesUntilHop > 0) return
