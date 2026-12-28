@@ -117,6 +117,7 @@ import com.github.mytv.music.harness.HarnessRuntime
 import com.github.mytv.music.harness.HarnessSpeechRecognizer
 import com.github.mytv.music.harness.HarnessToolResult
 import com.github.mytv.music.harness.HarnessTraceStep
+import com.github.mytv.music.harness.HarnessUi
 import com.github.mytv.music.harness.HarnessUiState
 import com.github.mytv.music.harness.HarnessWire
 import com.github.mytv.music.ui.AppNav
@@ -178,6 +179,14 @@ fun HarnessScreen(app: AppNav, onOpenModels: () -> Unit, onOpenPermissions: () -
     val host = LocalContext.current.applicationContext as MyMusicApp
     val runtime = rememberHarnessRuntime()
     val state by runtime.state.collectAsState()
+    LaunchedEffect(runtime) {
+        HarnessUi.pendingScene.collect { request ->
+            if (request != null) {
+                runtime.setSceneContext(request)
+                HarnessUi.pendingScene.value = null
+            }
+        }
+    }
     val window = LocalAppWindow.current
     val gutter = window.gutter
     val context = LocalContext.current

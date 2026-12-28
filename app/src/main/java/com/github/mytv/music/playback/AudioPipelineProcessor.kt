@@ -23,6 +23,11 @@ class AudioPipelineProcessor(private val params: CrossfadeParams) : BaseAudioPro
     private var crossfadeLowHz = 0f
     private var crossfadeHighHz = 0f
     private var pipelineHandle = 0L
+    private var cachedNormEnabled = false
+    private var cachedNormFallback = false
+    private var cachedGainDb = 0f
+    private var cachedPlayerVolume = 1f
+    private var cachedTargetGain = 1f
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.channelCount <= 0 || inputAudioFormat.sampleRate <= 0) {
@@ -121,12 +126,20 @@ class AudioPipelineProcessor(private val params: CrossfadeParams) : BaseAudioPro
     }
 
     private fun targetGain(): Float {
-        val normalization =
-            if (VolumeNormalizationState.enabled && !VolumeNormalizationState.fallback) {
-                10f.pow(VolumeNormalizationState.gainDb / 20f)
-            } else {
-                1f
-            }
-        return normalization * PlayerVolumeState.fraction
+        val enabled = VolumeNormalizationState.enabled
+        val fallback = VolumeNormalizationState.fallback
+        val gainDb = VolumeNormalizationState.gainDb
+        val volume = PlayerVolumeState.fraction
+        if (enabled != cachedNormEnabled || fallback != cachedNormFallback ||
+            gainDb != cachedGainDb || volume != cachedPlayerVolume
+        ) {
+            cachedNormEnabled = enabled
+            cachedNormFallback = fallback
+            cachedGainDb = gainDb
+            cachedPlayerVolume = volume
+            val normalization = if (enabled && !fallback) 10f.pow(gainDb / 20f) else 1f
+            cachedTargetGain = normalization * volume
+        }
+        return cachedTargetGain
     }
 }

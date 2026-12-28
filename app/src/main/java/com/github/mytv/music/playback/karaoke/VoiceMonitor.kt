@@ -16,7 +16,6 @@ class VoiceMonitor {
     @Volatile
     private var track: AudioTrack? = null
     private val reverb = Reverb(MicEngine.SAMPLE_RATE)
-    private var buffer = FloatArray(0)
     private var out = ShortArray(0)
 
     @Volatile
@@ -86,13 +85,21 @@ class VoiceMonitor {
             presetChanged = false
             reverb.setPreset(preset)
         }
-        if (buffer.size < count) {
-            buffer = FloatArray(count)
+        if (out.size < count) {
             out = ShortArray(count)
         }
-        for (i in 0 until count) buffer[i] = samples[i] / 32768f
-        reverb.process(buffer, count)
-        for (i in 0 until count) out[i] = (buffer[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+        // 一次遍历完成 Short→Float、混响、Float→Short，省掉中间的 FloatArray 和两遍数组往返
+        if (reverb.isBypassed) {
+            for (i in 0 until count) {
+                val x = samples[i] * INV_32768
+                out[i] = (x * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+            }
+        } else {
+            for (i in 0 until count) {
+                val y = reverb.process(samples[i] * INV_32768)
+                out[i] = (y * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+            }
+        }
         target.write(out, 0, count, AudioTrack.WRITE_NON_BLOCKING)
     }
 
@@ -107,5 +114,6 @@ class VoiceMonitor {
         const val MAX_LATENCY_MS = 60
         private const val MIC_CHUNK_MS = 10
         private const val INPUT_BUFFER_MS = 10
+        private const val INV_32768 = 1f / 32768f
     }
 }

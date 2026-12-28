@@ -47,6 +47,8 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
     private var frameL = FloatArray(0)
     private var frameR = FloatArray(0)
     private var ola = FloatArray(0)
+    private var accL = FloatArray(0)
+    private var accR = FloatArray(0)
     private var pos = 0
 
     // 直通时也记着最近 n 帧，开伴唱时拿来垫进分析帧
@@ -87,6 +89,7 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
     private var liveDecided = false
 
     private var out = FloatArray(0)
+    private var pcmOut = ShortArray(0)
     private var outCount = 0
 
     // 这一块输出第一帧对应的输入帧序号（算歌曲时间交给串音参考）
@@ -146,6 +149,8 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         frameL = FloatArray(n)
         frameR = FloatArray(n)
         ola = FloatArray(n)
+        accL = FloatArray(hop)
+        accR = FloatArray(hop)
         historyL = FloatArray(n)
         historyR = FloatArray(n)
         pos = 0
@@ -191,19 +196,31 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         }
         ensureOut(frames + n)
         outCount = 0
-        val order = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until frames) {
-            val l: Float
-            val r: Float
-            if (floatPcm) {
-                l = order.float
-                r = if (channels == 2) order.float else l
+        val startPos = inputBuffer.position()
+        inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+        // 按编码和声道数外提分支，用顺序视图一次读完，循环里不再逐样本判断和走 ByteBuffer 元素 API
+        if (floatPcm) {
+            val input = inputBuffer.asFloatBuffer()
+            if (channels == 2) {
+                for (i in 0 until frames) pushSample(input.get(), input.get())
             } else {
-                l = order.short / 32768f
-                r = if (channels == 2) order.short / 32768f else l
+                for (i in 0 until frames) {
+                    val l = input.get()
+                    pushSample(l, l)
+                }
             }
-            pushSample(l, r)
+        } else {
+            val input = inputBuffer.asShortBuffer()
+            if (channels == 2) {
+                for (i in 0 until frames) pushSample(input.get() / 32768f, input.get() / 32768f)
+            } else {
+                for (i in 0 until frames) {
+                    val l = input.get() / 32768f
+                    pushSample(l, l)
+                }
+            }
         }
+        inputBuffer.position(startPos + frames * bytesPerFrame)
         writeOutput()
     }
 
@@ -324,7 +341,8 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         if (countInput) {
             historyL[historyPos] = l
             historyR[historyPos] = r
-            historyPos = (historyPos + 1) % n
+            historyPos++
+            if (historyPos == n) historyPos = 0
         }
         val want = Karaoke.armed
         if (!armed) {
@@ -390,6 +408,10 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         val baseFrame = songFrame(firstIndex)
         // 伴奏轨的帧位置：同采样率时就是歌曲帧号，不同时按比例换算（三次插值）
         val step = if (acc == null || acc.sampleRate == rate) 1.0 else acc.sampleRate.toDouble() / rate
+        // 整跳步先把伴奏取样到连续数组，避免混音循环里逐样本做越界检查和插值
+        val accReady = acc != null && baseFrame != Long.MIN_VALUE
+        val accFrom = if (baseFrame < 0L) (-baseFrame).coerceAtMost(hop.toLong()).toInt() else 0
+        if (accReady && acc != null) acc.readStereoAt(baseFrame, step, accL, accR, hop)
         val want = Karaoke.armed
         for (m in 0 until hop) {
             accMix = when {
@@ -405,19 +427,20 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
             }
             val g = fadeGain.coerceAtLeast(0f)
             val live = if (needLive) ola[m] else 0f
-            var outL = frameL[m] - removal * live
-            var outR = frameR[m] - removal * live
-            if (accMix > 0f && acc != null && baseFrame != Long.MIN_VALUE && baseFrame + m >= 0) {
-                val position = (baseFrame + m) * step
-                var aL = acc.frameAt(position, 0)
-                var aR = if (stereoAcc) acc.frameAt(position, 1) else aL
+            val fl = frameL[m]
+            val fr = frameR[m]
+            var outL = fl - removal * live
+            var outR = fr - removal * live
+            if (accMix > 0f && accReady && m >= accFrom) {
+                var aL = accL[m]
+                var aR = if (stereoAcc) accR[m] else aL
                 if (channels == 1) {
                     aL = (aL + aR) * 0.5f
                     aR = aL
                 }
                 // (1 − v) × 伴奏轨 + v × 原曲，再和消人声路线按 accMix 交叉淡化
-                val dL = frameL[m] + removal * (aL - frameL[m])
-                val dR = frameR[m] + removal * (aR - frameR[m])
+                val dL = fl + removal * (aL - fl)
+                val dR = fr + removal * (aR - fr)
                 outL += (dL - outL) * accMix
                 outR += (dR - outR) * accMix
             }
@@ -480,24 +503,36 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
     }
 
     private fun writeOutput() {
-        val bytes = outCount * channels * if (floatPcm) 4 else 2
+        val frames = outCount
+        val samples = frames * channels
+        val bytes = samples * if (floatPcm) 4 else 2
         val output = replaceOutputBuffer(bytes)
         output.order(ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until outCount) {
-            val l = out[i * 2]
-            val r = out[i * 2 + 1]
-            if (floatPcm) {
-                output.putFloat(l)
-                if (channels == 2) output.putFloat(r)
+        if (floatPcm) {
+            val floats = output.asFloatBuffer()
+            if (channels == 2) {
+                floats.put(out, 0, frames * 2)
             } else {
-                output.putShort(toPcm16(l))
-                if (channels == 2) output.putShort(toPcm16(r))
+                for (i in 0 until frames) floats.put(out[i * 2])
             }
+        } else {
+            if (pcmOut.size < samples) pcmOut = ShortArray(samples)
+            if (channels == 2) {
+                for (i in 0 until frames) {
+                    val j = i * 2
+                    pcmOut[j] = toPcm16(out[j])
+                    pcmOut[j + 1] = toPcm16(out[j + 1])
+                }
+            } else {
+                for (i in 0 until frames) pcmOut[i] = toPcm16(out[i * 2])
+            }
+            output.asShortBuffer().put(pcmOut, 0, samples)
         }
+        output.position(bytes)
         output.flip()
-        if (outCount > 0 && rate > 0) {
+        if (frames > 0 && rate > 0) {
             val time = songTimeUs(outFirstIndex)
-            Karaoke.tapOutput(source, out, outCount, rate, if (time == C.TIME_UNSET) Long.MIN_VALUE else time)
+            Karaoke.tapOutput(source, out, frames, rate, if (time == C.TIME_UNSET) Long.MIN_VALUE else time)
         }
     }
 

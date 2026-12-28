@@ -852,8 +852,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val recognitionState: StateFlow<RecognitionUiState> = _recognition
     private var recognitionJob: Job? = null
     private val neteaseFingerprinter by lazy { NeteaseFingerprinter(app) }
-    private val neteaseMatcher = NativeProviders.get("netease") as? NetEaseProvider
-    private val kugouMatcher = NativeProviders.get("kugou") as? KugouProvider
+    private val neteaseMatcher by lazy { NativeProviders.get("netease") as? NetEaseProvider }
+    private val kugouMatcher by lazy { NativeProviders.get("kugou") as? KugouProvider }
 
     private val volumeNormalizationObserver = viewModelScope.launch {
         combine(settingsState, base) { settings, ui ->
@@ -1041,7 +1041,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         settings = { settingsState.value.aggregation },
     )
 
-    private val coverSeeds = CoverSeedRepository(application, SingletonImageLoader.get(application))
+    private val coverSeeds by lazy { CoverSeedRepository(application, SingletonImageLoader.get(application)) }
 
     /** 媒体当前实际走的输出：蓝牙歌词只在确认走蓝牙音频时发布，断开或切回手机立即还原。 */
     private val mediaOutputRoute = MediaOutputRouteMonitor(application)
@@ -1203,7 +1203,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         connectController()
         viewModelScope.launch {
-            val loaded = runCatching { app.repository.providers() }.onSuccess { providers ->
+            val loaded = withContext(Dispatchers.IO) { runCatching { app.repository.providers() } }.onSuccess { providers ->
                 base.value = base.value.copy(providers = providers)
             }.isSuccess
             // 进程可能是桌面小组件或系统媒体控件拉起来的：界面真正打开了才读榜单、歌单，才做回前台同步
@@ -3361,13 +3361,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val names = all.associate { it.id to it.name }
             val priority = settingsState.value.aggregation.priorityFor(all.map { it.id })
             val preferred = priority.firstOrNull() ?: all.first().id
-            fun regroup(): List<CanonicalTrack> {
+            suspend fun regroup(): List<CanonicalTrack> = withContext(Dispatchers.Default) {
                 val cookies = settingsState.value.cookies
                 val groups = TrackMatcher.group(
                     aggregateSongs, names, cookies, settingsState.value.aggregation.threshold(), priority,
                     splitOverrideKeys, mergeTargets,
                 )
-                return TrackMatcher.rank(groups, all.size, priority, preferred, cookies)
+                TrackMatcher.rank(groups, all.size, priority, preferred, cookies)
             }
             try {
                 searchEngine.search(query, retry, force = true, page = 1).collect { update ->
@@ -6845,19 +6845,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         val kugouPcm = withContext(Dispatchers.Default) { AudioResampler.toPcm16(samples) }
         val cookie = settingsState.value.cookies["kugou"].orEmpty()
+        val neteaseProvider = neteaseMatcher
+        val kugouProvider = kugouMatcher
         return coroutineScope {
             val netease = async(Dispatchers.IO) {
-                if (fingerprint == null || neteaseMatcher == null) {
+                if (fingerprint == null || neteaseProvider == null) {
                     emptyList()
                 } else {
-                    ignoreFailure { neteaseMatcher.matchAudio(fingerprint) }.orEmpty()
+                    ignoreFailure { neteaseProvider.matchAudio(fingerprint) }.orEmpty()
                 }
             }
             val kugou = async(Dispatchers.IO) {
-                if (kugouMatcher == null) {
+                if (kugouProvider == null) {
                     emptyList()
                 } else {
-                    ignoreFailure { kugouMatcher.matchAudio(cookie, kugouPcm) }.orEmpty()
+                    ignoreFailure { kugouProvider.matchAudio(cookie, kugouPcm) }.orEmpty()
                 }
             }
             RecognitionMerger.merge(netease.await().take(3), kugou.await().take(5))

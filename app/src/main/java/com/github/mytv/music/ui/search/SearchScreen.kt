@@ -1113,6 +1113,8 @@ private fun ResultsList(ctx: SearchCtx, rowWidth: Dp) {
 @Composable
 private fun MyPlaylistResults(ctx: SearchCtx, rowWidth: Dp) {
     val window = LocalAppWindow.current
+    val hits = ctx.myHits.value
+    val queue = remember(hits) { hits.map { it.song } }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -1123,11 +1125,11 @@ private fun MyPlaylistResults(ctx: SearchCtx, rowWidth: Dp) {
         ),
     ) {
         item("summary", contentType = "summary") { MyPlaylistSummary(ctx, Modifier.padding(bottom = 8.dp)) }
-        myPlaylistItems(ctx, rowWidth)
+        myPlaylistItems(ctx, queue, rowWidth)
     }
 }
 
-private fun LazyListScope.myPlaylistItems(ctx: SearchCtx, rowWidth: Dp, firstFocus: FocusRequester? = null) {
+private fun LazyListScope.myPlaylistItems(ctx: SearchCtx, queue: List<Song>, rowWidth: Dp, firstFocus: FocusRequester? = null) {
     val hits = ctx.myHits.value
     if (ctx.loading.value && hits.isEmpty()) {
         item("skeleton", contentType = "skeleton") { LoadingSkeleton(withBest = false) }
@@ -1145,6 +1147,7 @@ private fun LazyListScope.myPlaylistItems(ctx: SearchCtx, rowWidth: Dp, firstFoc
         MyPlaylistSongRow(
             ctx,
             hit,
+            queue,
             index,
             hits.size,
             rowWidth,
@@ -1219,6 +1222,7 @@ private fun MyPlaylistEmptyState(ctx: SearchCtx, focus: FocusRequester? = null) 
 private fun MyPlaylistSongRow(
     ctx: SearchCtx,
     hit: PlaylistSongHit,
+    queue: List<Song>,
     index: Int,
     count: Int,
     rowWidth: Dp,
@@ -1227,7 +1231,6 @@ private fun MyPlaylistSongRow(
     val song = hit.song
     val window = LocalAppWindow.current
     val playing = ctx.currentKey.value == song.key
-    val queue = ctx.myHits.value.map { it.song }
     // 窄行（手机）不放时长，位置留给歌单名
     val subtitle = listOfNotNull(
         song.artist.takeIf { it.isNotBlank() },
@@ -1257,6 +1260,7 @@ private fun MyPlaylistSongRow(
 @Composable
 private fun TvMyPlaylistResults(ctx: SearchCtx, onEdit: (Boolean) -> Unit, rowWidth: Dp) {
     val hits = ctx.myHits.value
+    val queue = remember(hits) { hits.map { it.song } }
     val submittedQuery = ctx.submittedQuery.value
     val target = remember { FocusRequester() }
     var focusedQuery by rememberSaveable { mutableStateOf("") }
@@ -1297,7 +1301,7 @@ private fun TvMyPlaylistResults(ctx: SearchCtx, onEdit: (Boolean) -> Unit, rowWi
             item("kinds", contentType = "kinds") {
                 KindToggle(ctx, Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(bottom = 12.dp))
             }
-            myPlaylistItems(ctx, rowWidth, firstFocus = target)
+            myPlaylistItems(ctx, queue, rowWidth, firstFocus = target)
         }
     }
 }

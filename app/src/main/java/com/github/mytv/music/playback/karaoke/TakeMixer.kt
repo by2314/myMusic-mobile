@@ -298,18 +298,23 @@ class TakeMixer(private val context: Context, initial: Take) : Closeable {
             state.reverb.setPreset(params.reverb)
         }
         val rate = music.rate
+        val bypassReverb = state.reverb.isBypassed
+        val musicGain = params.musicGain
+        val voiceGain = params.voiceGain
+        val songStartMs = params.songStartMs
+        val nudgeMs = params.nudgeMs
         for (i in 0 until count) {
             val frame = from + i
             val ml = music.sample(frame, 0)
             val mr = music.sample(frame, 1)
             var v = 0f
             if (voice != null) {
-                val seconds = (frame * 1000.0 / rate - params.songStartMs - params.nudgeMs) / 1000.0
+                val seconds = (frame * 1000.0 / rate - songStartMs - nudgeMs) / 1000.0
                 v = voice.interpolate(seconds, 0)
             }
-            v = state.reverb.process(v) * params.voiceGain
-            out[i * 2] = toPcm16(ml * params.musicGain + v)
-            out[i * 2 + 1] = toPcm16(mr * params.musicGain + v)
+            v = if (bypassReverb) v * voiceGain else state.reverb.process(v) * voiceGain
+            out[i * 2] = toPcm16(ml * musicGain + v)
+            out[i * 2 + 1] = toPcm16(mr * musicGain + v)
         }
     }
 

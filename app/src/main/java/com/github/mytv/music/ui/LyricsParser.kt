@@ -1,5 +1,6 @@
 package com.github.mytv.music.ui
 
+import java.util.LinkedHashMap
 import java.util.Locale
 
 data class LyricWord(
@@ -44,8 +45,27 @@ object LyricNative {
 
 /** LRC / 增强 LRC 歌词解析：时间轴、逐字、多语层合并由 Rust（native/rhythm/src/lyrics.rs）完成。 */
 object LyricsParser {
+    // 同一首歌词在播放页、K 歌参考、通知栏等多处消费，按原文缓存解析结果，避免重复 JNI 和对象图分配
+    private val cache = LinkedHashMap<String, ParsedLyrics>()
+    private const val CACHE_SIZE = 8
+
     fun parse(raw: String): ParsedLyrics {
         if (raw.isBlank()) return ParsedLyrics(emptyList(), raw, false)
+        synchronized(cache) { cache[raw]?.let { return it } }
+        val parsed = parseUncached(raw)
+        synchronized(cache) {
+            cache[raw] = parsed
+            while (cache.size > CACHE_SIZE) {
+                val oldest = cache.entries.iterator()
+                if (!oldest.hasNext()) break
+                oldest.next()
+                oldest.remove()
+            }
+        }
+        return parsed
+    }
+
+    private fun parseUncached(raw: String): ParsedLyrics {
         val packed = LyricNative.parse(raw)
         val meta = packed[0] as LongArray
         val texts = packed[1] as Array<*>

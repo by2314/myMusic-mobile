@@ -194,7 +194,12 @@ object LocalScanner {
                 continue
             }
             first = false
-            val lrcs = children.filter { !it.isDir && it.name.endsWith(".lrc", ignoreCase = true) }
+            val lrcByBase = HashMap<String, Child>()
+            for (child in children) {
+                if (!child.isDir && child.name.endsWith(".lrc", ignoreCase = true)) {
+                    lrcByBase.putIfAbsent(LocalTags.baseName(child.name).lowercase(Locale.ROOT), child)
+                }
+            }
             for (child in children) {
                 if (child.isDir) {
                     val childPath = "$relativePath${child.name}/"
@@ -204,8 +209,7 @@ object LocalScanner {
                     continue
                 }
                 if (!isAudio(child.name, child.mime) || child.size <= 0) continue
-                val lrcName = LocalLrc.findSidecar(child.name, lrcs.map { it.name })
-                val lrc = lrcs.firstOrNull { it.name == lrcName }
+                val lrc = lrcByBase[LocalTags.baseName(child.name).lowercase(Locale.ROOT)]
                 result += ScannedFile(
                     uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child.id).toString(),
                     origin = folder.uri,
@@ -251,7 +255,12 @@ object LocalScanner {
                 continue
             }
             first = false
-            val lrcs = children.filter { it.isFile && it.name.endsWith(".lrc", ignoreCase = true) }.map { it.name }
+            val lrcByBase = HashMap<String, String>()
+            for (child in children) {
+                if (child.isFile && child.name.endsWith(".lrc", ignoreCase = true)) {
+                    lrcByBase.putIfAbsent(LocalTags.baseName(child.name).lowercase(Locale.ROOT), child.name)
+                }
+            }
             for (child in children) {
                 if (child.isDirectory) {
                     val childPath = "$relativePath${child.name}/"
@@ -261,7 +270,7 @@ object LocalScanner {
                     continue
                 }
                 if (!isAudio(child.name, "") || child.length() <= 0) continue
-                val lrcName = LocalLrc.findSidecar(child.name, lrcs)
+                val lrcName = lrcByBase[LocalTags.baseName(child.name).lowercase(Locale.ROOT)]
                 result += ScannedFile(
                     uri = Uri.fromFile(child).toString(),
                     origin = folder.uri,

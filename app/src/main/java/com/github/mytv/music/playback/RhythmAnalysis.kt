@@ -19,6 +19,18 @@ object RhythmNative {
     external fun reset(handle: Long)
     external fun analyze(handle: Long, samples: FloatArray, sampleRateHz: Int, dtMs: Float, out: FloatArray): Boolean
     external fun chroma(handle: Long, out: DoubleArray): Boolean
+    external fun sinkCreate(): Long
+    external fun sinkDestroy(handle: Long)
+    external fun sinkPush(
+        handle: Long,
+        input: java.nio.ByteBuffer,
+        encoding: Int,
+        channels: Int,
+        hop: Int,
+        generation: Int,
+        windowsOut: FloatArray,
+        offsetsOut: IntArray,
+    ): Int
     external fun gainCreate(sampleRate: Int, targetGain: Float): Long
     external fun gainDestroy(handle: Long)
     external fun gainConfigure(handle: Long, sampleRate: Int, targetGain: Float)
@@ -76,6 +88,13 @@ object RhythmNative {
     external fun yinCreate(sampleRate: Int, window: Int, threshold: Double): Long
     external fun yinDestroy(handle: Long)
     external fun yinAnalyze(handle: Long, samples: FloatArray, offset: Int, minRms: Float): Int
+    external fun yinAnalyzeCandidates(
+        handle: Long,
+        samples: FloatArray,
+        offset: Int,
+        minRms: Float,
+        out: FloatArray,
+    ): Int
     external fun yinRms(handle: Long): Float
     external fun yinCandidateHz(handle: Long, index: Int): Float
     external fun yinCandidateValue(handle: Long, index: Int): Float
@@ -135,11 +154,14 @@ class RhythmAnalysis {
         samples: FloatArray,
         sampleRateHz: Int,
         dtMs: Float = 1000f / 30f,
+        kickCount: Int = 0,
+        ptsUs: Long = 0L,
     ): RhythmFrame {
         require(samples.size == RHYTHM_FFT_SIZE) { "Expected exactly $RHYTHM_FFT_SIZE PCM samples" }
         require(sampleRateHz > 0) { "sampleRateHz must be positive" }
         check(RhythmNative.analyze(handle, samples, sampleRateHz, dtMs, out)) { "Rust rhythm analysis failed" }
         lastRawEnergy = out[11]
+        val kick = out[7] != 0f
         return RhythmFrame(
             energy = out[0],
             bass = out[1],
@@ -148,7 +170,9 @@ class RhythmAnalysis {
             pulse = out[4],
             beat = out[5] != 0f,
             loudness = out[6],
-            kick = out[7] != 0f,
+            kick = kick,
+            kickCount = if (kick) kickCount + 1 else kickCount,
+            ptsUs = ptsUs,
             fluxBass = out[8],
             fluxMid = out[9],
             bands = out.copyOfRange(12, NATIVE_OUT_SIZE),

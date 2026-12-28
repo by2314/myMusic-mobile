@@ -62,6 +62,73 @@ class StemTrack private constructor(
         return ((c3 * fraction + c2) * fraction + c1) * fraction + y1
     }
 
+    /**
+     * 从第 [baseFrame] 帧起按 [step] 连续取 [count] 帧立体声到 [outL]/[outR]：
+     * [step] = 1.0 时是整数帧直接取；否则按 `(baseFrame + m) * step` 做四点三次插值（与逐个调 [frameAt] 一致）。
+     * 越界帧为 0；单声道轨道两路相同。整跳步一次取完，省掉逐样本的边界检查和重复的字段读取。
+     */
+    fun readStereoAt(baseFrame: Long, step: Double, outL: FloatArray, outR: FloatArray, count: Int) {
+        val pcm = samples
+        val total = frames
+        val ch = channels
+        fun at(index: Long, channel: Int): Float =
+            if (index >= 0 && index < total) pcm.get((index * ch).toInt() + channel) * SCALE else 0f
+        if (step == 1.0) {
+            if (ch >= 2) {
+                for (m in 0 until count) {
+                    val index = baseFrame + m
+                    if (index >= 0 && index < total) {
+                        val p = (index * 2).toInt()
+                        outL[m] = pcm.get(p) * SCALE
+                        outR[m] = pcm.get(p + 1) * SCALE
+                    } else {
+                        outL[m] = 0f
+                        outR[m] = 0f
+                    }
+                }
+            } else {
+                for (m in 0 until count) {
+                    val index = baseFrame + m
+                    val v = if (index >= 0 && index < total) pcm.get(index.toInt()) * SCALE else 0f
+                    outL[m] = v
+                    outR[m] = v
+                }
+            }
+            return
+        }
+        for (m in 0 until count) {
+            val position = (baseFrame + m) * step
+            val index = floor(position).toLong()
+            val fraction = (position - index).toFloat()
+            if (fraction == 0f) {
+                val l = at(index, 0)
+                outL[m] = l
+                outR[m] = if (ch >= 2) at(index, 1) else l
+                continue
+            }
+            val y0 = at(index - 1, 0)
+            val y1 = at(index, 0)
+            val y2 = at(index + 1, 0)
+            val y3 = at(index + 2, 0)
+            val c1 = 0.5f * (y2 - y0)
+            val c2 = y0 - 2.5f * y1 + 2f * y2 - 0.5f * y3
+            val c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2)
+            outL[m] = ((c3 * fraction + c2) * fraction + c1) * fraction + y1
+            if (ch >= 2) {
+                val r0 = at(index - 1, 1)
+                val r1 = at(index, 1)
+                val r2 = at(index + 1, 1)
+                val r3 = at(index + 2, 1)
+                val d1 = 0.5f * (r2 - r0)
+                val d2 = r0 - 2.5f * r1 + 2f * r2 - 0.5f * r3
+                val d3 = 0.5f * (r3 - r0) + 1.5f * (r1 - r2)
+                outR[m] = ((d3 * fraction + d2) * fraction + d1) * fraction + r1
+            } else {
+                outR[m] = outL[m]
+            }
+        }
+    }
+
     /** 从第 [start] 帧起读 [count] 帧到 [out]，多声道取平均（越界补零）。 */
     fun read(start: Int, out: FloatArray, count: Int) {
         for (i in 0 until count) {

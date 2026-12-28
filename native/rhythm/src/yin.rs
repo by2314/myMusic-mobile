@@ -223,6 +223,11 @@ impl YinDsp {
         midi_of(self.candidate_hz(i) as f64)
     }
 
+    #[inline]
+    fn midi_at(&self, i: usize) -> f32 {
+        midi_of(self.candidate_hz(i) as f64)
+    }
+
     pub fn periodicity_near(&self, midi: f32, cents: f32) -> f32 {
         if !self.analyzed || midi.is_nan() {
             return 1.0;
@@ -252,7 +257,6 @@ fn highest_one_bit(x: usize) -> usize {
     }
 }
 
-#[cfg(test)]
 fn midi_of(hz: f64) -> f32 {
     (69.0 + 12.0 * (hz / 440.0).ln() / 2.0f64.ln()) as f32
 }
@@ -385,6 +389,47 @@ pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_y
             .unwrap_or(0.0)
     }))
     .unwrap_or(0.0)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_yinAnalyzeCandidates(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    samples: JFloatArray,
+    offset: jint,
+    min_rms: jfloat,
+    out: JFloatArray,
+) -> jint {
+    catch_unwind(AssertUnwindSafe(|| {
+        let dsp = match (handle as *mut YinDsp).as_mut() {
+            Some(d) => d,
+            None => return 0,
+        };
+        if offset < 0 {
+            return 0;
+        }
+        let window = dsp.window;
+        if env.get_array_length(&samples).unwrap_or(0) < offset + window as jint
+            || env.get_array_length(&out).unwrap_or(0) < (MAX_CANDIDATES + 1) as jint
+        {
+            return 0;
+        }
+        if env.get_float_array_region(&samples, offset, &mut dsp.source[..window]).is_err() {
+            return 0;
+        }
+        let count = dsp.analyze_source(min_rms);
+        let mut buf = [0.0f32; MAX_CANDIDATES + 1];
+        for i in 0..count.min(MAX_CANDIDATES) {
+            buf[i] = dsp.midi_at(i);
+        }
+        buf[MAX_CANDIDATES] = dsp.rms;
+        if env.set_float_array_region(&out, 0, &buf).is_err() {
+            return 0;
+        }
+        count as jint
+    }))
+    .unwrap_or(0)
 }
 
 #[no_mangle]

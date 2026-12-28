@@ -184,6 +184,7 @@ class LocalLibrary(
 ) {
     private val context = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val titleCollator = ThreadLocal.withInitial { Collator.getInstance(Locale.CHINA) }
 
     // 扫描单独一个后台优先级线程：算指纹要读文件，不和界面、播放抢 CPU 和 IO
     private val scanDispatcher = Executors.newSingleThreadExecutor { runnable ->
@@ -1192,7 +1193,7 @@ class LocalLibrary(
                 },
             )
         }
-        val collator = Collator.getInstance(Locale.CHINA)
+        val collator = titleCollator.get()!!
         val visible = items.filter { it.visible }.sortedWith(compareBy(collator) { it.song.name })
         val refMap = refs.associateBy { it.localId }
         return LocalIndex(

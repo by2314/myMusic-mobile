@@ -67,7 +67,6 @@ import com.github.mytv.music.ui.theme.LocalAppearance
 import com.github.mytv.music.ui.theme.LocalSeedColor
 import com.github.mytv.music.ui.AddToPlaylistSheet
 import com.github.mytv.music.ui.defaultPlaylistGroup
-import com.github.mytv.music.ui.harness.rememberHarnessRuntime
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -836,8 +835,12 @@ internal fun MoreMenu(
     showHarness: Boolean = true,
 ) {
     val context = LocalContext.current
-    val harnessRuntime = rememberHarnessRuntime()
-    val harnessState by harnessRuntime.state.collectAsState()
+    val harnessStore = remember(context) {
+        (context.applicationContext as com.github.mytv.music.MyMusicApp).harnessStore
+    }
+    val harnessSettings by harnessStore.settings.collectAsState()
+    val harnessConnected = harnessSettings.configs
+        .firstOrNull { it.id == harnessSettings.activeConfigId }?.connected == true
     val quality = LocalPlayerQuality.current
     val comments = LocalPlayerComments.current
     val lyricOffset = LocalPlayerLyricOffset.current
@@ -857,7 +860,7 @@ internal fun MoreMenu(
         val itemModifier = Modifier
         AppDropdownMenu(open, onDismissRequest = { open = false }, restoreFocus = triggerFocus, shape = RoundedCornerShape(20.dp)) {
             DropdownMenuItem(text = { Text("全屏歌词") }, leadingIcon = { Icon(Icons.Filled.Lyrics, null) }, onClick = { open = false; onLyricsMode(true) }, modifier = itemModifier)
-            if (showHarness && harnessState.connected) {
+            if (showHarness && harnessConnected) {
                 DropdownMenuItem(
                     text = { Text("myHarness") },
                     leadingIcon = { Icon(Icons.Filled.SmartToy, null) },

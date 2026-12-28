@@ -11,6 +11,9 @@ class Reverb(sampleRate: Int) {
     private var wet = 0f
     private var dry = 1f
 
+    /** 混响关掉时（[ReverbPreset.Off]：湿声 0、干声 1）可以直接直通，省掉滤波器遍历。 */
+    val isBypassed: Boolean get() = wet == 0f && dry == 1f
+
     fun setPreset(preset: ReverbPreset) {
         val p = params(preset)
         combs.forEach {

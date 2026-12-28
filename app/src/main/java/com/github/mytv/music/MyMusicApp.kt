@@ -161,7 +161,7 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
             this,
             musicViewModel,
             com.github.mytv.music.ui.MusicActions(musicViewModel),
-        )
+        ).also { com.github.mytv.music.harness.HarnessUi.attach(it) }
     }
 
     /** ViewModel 已经建过了；播放服务收尾时只在它存在时通知，不为此新建一个。 */
@@ -201,7 +201,10 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
      */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun initKaraoke() {
-        com.github.mytv.music.playback.karaoke.KaraokePrefs.init(this)
+        // K 歌偏好首次读盘放到后台，避免不使用 K 歌的用户在冷启动主线程阻塞
+        appScope.launch(Dispatchers.IO) {
+            com.github.mytv.music.playback.karaoke.KaraokePrefs.init(this@MyMusicApp)
+        }
         com.github.mytv.music.playback.karaoke.KaraokeSources.init(
             context = this,
             currentSong = { if (musicViewModelLazy.isInitialized()) musicViewModel.state.value.current else null },

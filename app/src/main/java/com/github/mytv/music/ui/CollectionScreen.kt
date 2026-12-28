@@ -228,11 +228,12 @@ fun CollectionScreen(
     LaunchedEffect(searchQuery) { selection.exit() }
     var pickerOpen by remember { mutableStateOf(false) }
     SelectionPredictiveBack(selection)
+    val songKeys = remember(songs) { songs.map { it.key } }
     // 多选期间的批量操作：歌保持列表里的顺序
     val selectedSongs = { songs.filter { it.key in selection.selected } }
     val selectionOps = CollectionSelectionOps(
         selection = selection,
-        keys = songs.map { it.key },
+        keys = songKeys,
         onPlay = {
             val picked = selectedSongs()
             if (picked.isNotEmpty()) actions.play(picked.first(), picked)
@@ -243,9 +244,11 @@ fun CollectionScreen(
         onExit = { selection.exit() },
     )
     val playingKey = state.current?.key
-    // 专辑页的黑胶：正在放这张专辑里的歌时慢慢转
-    val albumSpinning = collection.kind == CollectionKind.Album && state.playing &&
+    val albumContainsPlaying = remember(songs, playingKey) {
         playingKey != null && songs.any { it.key == playingKey }
+    }
+    // 专辑页的黑胶：正在放这张专辑里的歌时慢慢转
+    val albumSpinning = collection.kind == CollectionKind.Album && state.playing && albumContainsPlaying
     // 切到海报视图前退出多选：多选只在列表视图里
     val showPoster: () -> Unit = remember(actions, selection) {
         {

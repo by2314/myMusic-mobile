@@ -57,6 +57,16 @@ data class HarnessSceneRequest(
 /** 全局呼出入口：由 MyMusicApp 在组合时注册，播放页、歌单 / 专辑页调用。 */
 object HarnessUi {
     var open: ((HarnessSceneRequest) -> Unit)? = null
+
+    /** 进程级运行时首次创建后挂到这里，根界面据此收集运行时事件，不必在启动时提前创建。 */
+    val runtime = MutableStateFlow<HarnessRuntime?>(null)
+
+    /** 进入 myHarness 前要带上的场景上下文；由对话页消费后清空。 */
+    val pendingScene = MutableStateFlow<HarnessSceneRequest?>(null)
+
+    fun attach(value: HarnessRuntime) {
+        runtime.value = value
+    }
 }
 
 data class HarnessUiState(

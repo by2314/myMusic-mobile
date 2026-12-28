@@ -12,6 +12,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -133,11 +134,14 @@ class AggregateSearchEngine(
             }
         }
 
-        val groups = TrackMatcher.group(
-            results, names, cookies(), threshold, priority,
-            splitOverrides(), mergeOverrides(),
-        )
-        val ranked = TrackMatcher.rank(groups, enabled.size, priority, preferred, cookies())
+        // 最终聚合与打分会遍历所有平台候选，放到后台线程，避免在收集方（主线程）上跑
+        val ranked = withContext(Dispatchers.Default) {
+            val groups = TrackMatcher.group(
+                results, names, cookies(), threshold, priority,
+                splitOverrides(), mergeOverrides(),
+            )
+            TrackMatcher.rank(groups, enabled.size, priority, preferred, cookies())
+        }
         val hasMore = moreAvailable.isNotEmpty()
         if (page == 1) {
             synchronized(cacheLock) {

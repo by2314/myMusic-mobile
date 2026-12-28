@@ -190,6 +190,7 @@ fun LocalPlaylistScreen(
         }
     }
     val shownSongs = remember(visibleEntries, detail) { visibleEntries.mapNotNull { detail?.songByPosition?.get(it.position) } }
+    val shownSongKeys = remember(shownSongs) { shownSongs.map { it.key } }
     val visibleRowKeys = remember(visibleEntries) { distinctKeys(visibleEntries) { it.songKey } }
     val listState = rememberLazyListState()
     val conflict = sync.conflicts.any { it.playlistId == playlistId }
@@ -511,7 +512,7 @@ fun LocalPlaylistScreen(
         if (selection.active) {
             SelectionBar(
                 selection = selection,
-                orderedKeys = shownSongs.map { it.key },
+                orderedKeys = shownSongKeys,
                 onPlay = {
                     val picked = shownSongs.filter { it.key in selection.selected }
                     if (picked.isNotEmpty()) actions.playLocalPlaylist(picked.first(), picked, playlistId, playlist?.name.orEmpty())

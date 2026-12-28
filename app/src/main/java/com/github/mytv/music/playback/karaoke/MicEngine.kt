@@ -186,24 +186,42 @@ class MicEngine(private val context: Context) {
                     firstNanos = now - duration.toLong()
                 }
                 framesRead += read
+                // 交给分析线程；它落后太多、池子空了就丢这一块，下一块标记成断开
+                val slot = free.poll()
+                val target = slot?.data
                 val g = gain
                 var energy = 0.0
-                for (i in 0 until read) {
-                    val v = (chunk[i] * g).toInt().coerceIn(-32768, 32767)
-                    chunk[i] = v.toShort()
-                    energy += v.toDouble() * v
+                // 增益、限幅、能量和交分析线程的浮点样本合在一趟里算，省掉第二次逐样本遍历
+                if (g == 1f) {
+                    // 常见情况：原样就是 PCM16，不用改写 chunk，直接算能量和浮点副本
+                    if (target != null) {
+                        for (i in 0 until read) {
+                            val v = chunk[i].toInt()
+                            energy += v.toDouble() * v
+                            target[i] = v * INV_32768
+                        }
+                    } else {
+                        for (i in 0 until read) {
+                            val v = chunk[i].toInt()
+                            energy += v.toDouble() * v
+                        }
+                    }
+                } else {
+                    for (i in 0 until read) {
+                        val v = (chunk[i] * g).toInt().coerceIn(-32768, 32767)
+                        chunk[i] = v.toShort()
+                        energy += v.toDouble() * v
+                        if (target != null) target[i] = v * INV_32768
+                    }
                 }
                 val rms = sqrt(energy / read) / 32768.0
                 val db = if (rms > 0) 20 * log10(rms) else -90.0
                 mutableLevel.value = ((db + 60.0) / 60.0).toFloat().coerceIn(0f, 1f)
                 listener?.onSamples(chunk, read, firstNanos + duration.toLong())
-                // 交给分析线程；它落后太多、池子空了就丢这一块，下一块标记成断开
-                val slot = free.poll()
                 if (slot == null) {
                     dropped = true
                     continue
                 }
-                for (i in 0 until read) slot.data[i] = chunk[i] / 32768f
                 slot.count = read
                 slot.firstNanos = firstNanos
                 slot.discontinuity = dropped
@@ -241,6 +259,7 @@ class MicEngine(private val context: Context) {
         private const val CHUNK = 480
         private const val POOL = 64
         private const val NANOS_PER_SAMPLE = 1e9 / SAMPLE_RATE
+        private const val INV_32768 = 1f / 32768f
 
         /** 每读这么多块取一次采集时间戳（约 100ms）。 */
         private const val STAMP_EVERY = 10

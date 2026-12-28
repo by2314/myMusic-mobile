@@ -590,6 +590,10 @@ class SettingsStore(
     private val githubMirrorKey = stringPreferencesKey("github_mirror")
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    @Volatile
+    private var aiMigratedRaw: String? = null
+    @Volatile
+    private var aiMigratedSettings: AiSettings? = null
 
     private fun libraryPlaylistLastPlayedPrefs(values: Preferences): Map<String, Long> = runCatching {
         json.decodeFromString<Map<String, Long>>(values[libraryPlaylistLastPlayedKey] ?: "{}")
@@ -625,7 +629,15 @@ class SettingsStore(
                 if (ai.baseUrl.isNotEmpty() || ai.model.isNotEmpty() || ai.apiKey.isNotEmpty() ||
                     aiSettingsHasInlineSearchKeys(raw)
                 ) {
-                    readAiSettings()
+                    val cached = aiMigratedSettings?.takeIf { aiMigratedRaw == raw }
+                    if (cached != null) {
+                        harnessStore.aiSearchBackfilled(cached)
+                    } else {
+                        readAiSettings().also {
+                            aiMigratedRaw = raw
+                            aiMigratedSettings = it
+                        }
+                    }
                 } else {
                     harnessStore.aiSearchBackfilled(ai)
                 }
@@ -1283,8 +1295,9 @@ class SettingsStore(
             ?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
 
     private fun aiSettingsHasInlineSearchKeys(raw: String?): Boolean {
-        val root = aiSearchRoot(raw) ?: return false
-        return "tavilyApiKey" in root || "anySearchApiKey" in root
+        if (raw == null) return false
+        // 只做字符串包含检查，避免每次设置快照都为迁移检测解析整份 JSON
+        return "\"tavilyApiKey\"" in raw || "\"anySearchApiKey\"" in raw
     }
 
     private fun HarnessStore.aiSearchBackfilled(settings: AiSettings): AiSettings = settings.copy(

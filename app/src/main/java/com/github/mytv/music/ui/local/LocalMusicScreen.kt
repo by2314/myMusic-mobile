@@ -181,6 +181,7 @@ fun LocalMusicScreen(
         }
     }
     val songs = remember(shown) { shown.map { it.song } }
+    val songKeys = remember(songs) { songs.map { it.key } }
     val playable = remember(shown) { shown.filter { it.onDevice }.map { it.song } }
     // “上传…”：这一屏里这台设备上有文件、哪个云端都还没有能播的一份的
     val uploadable = remember(shown) {
@@ -202,7 +203,7 @@ fun LocalMusicScreen(
                 if (selection.active) {
                     SelectionBar(
                         selection = selection,
-                        orderedKeys = songs.map { it.key },
+                        orderedKeys = songKeys,
                         onPlay = {
                             val picked = songs.filter { it.key in selection.selected }
                             if (picked.isNotEmpty()) actions.play(picked.first(), picked)

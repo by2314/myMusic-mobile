@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -72,18 +71,18 @@ class RhythmAnalyzer {
 
     // Guarded by frameLock. Never cleared on reset, so the UI never sees the count move and mistake a reset for a kick.
     private var kickCount = 0
+    @Volatile
     private var executor: ExecutorService? = null
+    private val executorLock = Any()
 
-    // The ring is audio-thread confined; each queued job owns one window from the pool until it finishes.
-    private val ring = FloatArray(RHYTHM_FFT_SIZE)
+    // The ring stays in Rust on the audio thread; each queued job owns one window from the pool until it finishes.
+    private val sinkHandle = RhythmNative.sinkCreate()
     private val windows = ArrayBlockingQueue<FloatArray>(WINDOW_POOL).apply {
         repeat(WINDOW_POOL) { add(FloatArray(RHYTHM_FFT_SIZE)) }
     }
-    private var ringGeneration = -1
-    private var ringWrite = 0
-    private var ringSize = 0
+    private var windowBatch = FloatArray(RHYTHM_FFT_SIZE * 4)
+    private var windowOffsets = IntArray(4)
     private var hopSamples = 1
-    private var samplesUntilHop = 1
 
     // 下面这些只在音频渲染线程上读写：pts 锚点和无缝衔接的分界
     private var inputPtsUs = 0L
@@ -255,51 +254,42 @@ class RhythmAnalyzer {
                 return
             }
             val currentGeneration = generation.get()
-            if (ringGeneration != currentGeneration) {
-                ringGeneration = currentGeneration
-                ringWrite = 0
-                ringSize = 0
-                samplesUntilHop = hopSamples
+            val framesTotal = buffer.remaining() / frameBytes
+            if (framesTotal <= 0) return
+            val hop = hopSamples
+            val needed = (framesTotal / hop + 2).coerceAtMost(MAX_BATCH_WINDOWS)
+            if (windowOffsets.size < needed) {
+                windowOffsets = IntArray(needed)
+                windowBatch = FloatArray(needed * RHYTHM_FFT_SIZE)
             }
-            val input = buffer.asReadOnlyBuffer().order(ByteOrder.nativeOrder())
-            val invChannels = 1f / channelCount
-            if (encoding == C.ENCODING_PCM_16BIT) {
-                val scale = invChannels / 32768f
-                while (input.remaining() >= frameBytes) {
-                    var mixed = 0f
-                    var channel = 0
-                    while (channel < channelCount) {
-                        mixed += input.short
-                        channel++
-                    }
-                    appendSample(mixed * scale, currentGeneration)
-                }
-            } else {
-                while (input.remaining() >= frameBytes) {
-                    var mixed = 0f
-                    var channel = 0
-                    while (channel < channelCount) {
-                        mixed += input.float.coerceIn(-1f, 1f)
-                        channel++
-                    }
-                    appendSample(mixed * invChannels, currentGeneration)
-                }
+            val produced = RhythmNative.sinkPush(
+                sinkHandle,
+                buffer,
+                encoding,
+                channelCount,
+                hop,
+                currentGeneration,
+                windowBatch,
+                windowOffsets,
+            )
+            val baseFrames = streamFrames
+            if (produced <= 0) {
+                streamFrames = baseFrames + framesTotal
+                return
             }
+            for (k in 0 until produced) {
+                streamFrames = baseFrames + windowOffsets[k]
+                val window = windows.poll()
+                if (window != null) {
+                    System.arraycopy(windowBatch, k * RHYTHM_FFT_SIZE, window, 0, RHYTHM_FFT_SIZE)
+                }
+                scheduleAnalysis(window, currentGeneration)
+            }
+            streamFrames = baseFrames + framesTotal
         }
     }
 
-    private fun appendSample(sample: Float, currentGeneration: Int) {
-        streamFrames++
-        ring[ringWrite] = sample
-        ringWrite = (ringWrite + 1) and (ring.size - 1)
-        if (ringSize < ring.size) ringSize++
-        if (ringSize < ring.size) return
-        if (--samplesUntilHop > 0) return
-        samplesUntilHop = hopSamples
-        scheduleAnalysis(currentGeneration)
-    }
-
-    private fun scheduleAnalysis(currentGeneration: Int) {
+    private fun scheduleAnalysis(window: FloatArray?, currentGeneration: Int) {
         // 窗口末尾的媒体时刻：锚点加上之后数过的样本。分界要在排队前判断，分析任务排不上时也不能漏掉
         val ptsUs = anchorPtsUs + streamFrames * 1_000_000L / sampleRateHz
         if (boundaryPtsUs != NO_BOUNDARY && ptsUs >= boundaryPtsUs) {
@@ -307,14 +297,10 @@ class RhythmAnalyzer {
             boundaryPtsUs = NO_BOUNDARY
             streamSerial++
         }
-        val window = windows.poll() ?: return
+        if (window == null) return
         val stream = streamSerial
         val streamStart = streamStartUs
         val hop = hopSamples
-        val oldest = (ringWrite - ring.size + ring.size) % ring.size
-        repeat(ring.size) { index ->
-            window[index] = ring[(oldest + index) % ring.size]
-        }
         val rate = sampleRateHz
         try {
             analysisExecutor().execute {
@@ -354,15 +340,15 @@ class RhythmAnalyzer {
                         ((ptsUs - lastAnalysisPtsUs) / 1_000f).coerceIn(1f, 200f)
                     }
                     lastAnalysisPtsUs = ptsUs
-                    val result = analysis.analyzePcm(window, rate, dtMs)
+                    val baseKick = synchronized(frameLock) { kickCount }
+                    val result = analysis.analyzePcm(window, rate, dtMs, baseKick, ptsUs)
                     tracker.push(ptsUs / 1e6, result.fluxBass, result.fluxMid)
                     synchronized(frameLock) {
                         // Stale-generation results are dropped without being counted.
                         if (active && generation.get() == currentGeneration) {
-                            if (result.kick) kickCount++
-                            val frame = result.copy(kickCount = kickCount, ptsUs = ptsUs)
-                            timeline.push(frame)
-                            _frames.value = frame
+                            kickCount = result.kickCount
+                            timeline.push(result)
+                            _frames.value = result
                             if (tracker.revision != trackerRevision) {
                                 trackerRevision = tracker.revision
                                 beats = BeatState(tracker.grid(), previousGrid, previousUntilS)
@@ -379,19 +365,31 @@ class RhythmAnalyzer {
         }
     }
 
-    @Synchronized
-    private fun analysisExecutor(): ExecutorService =
-        executor?.takeUnless { it.isShutdown } ?: Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "myMusic-rhythm").apply {
-                priority = Thread.NORM_PRIORITY - 1
-                isDaemon = true
-            }
-        }.also { executor = it }
+    @Suppress("DEPRECATION")
+    protected fun finalize() {
+        if (sinkHandle != 0L) RhythmNative.sinkDestroy(sinkHandle)
+    }
+
+    private fun analysisExecutor(): ExecutorService {
+        executor?.takeUnless { it.isShutdown }?.let { return it }
+        synchronized(executorLock) {
+            executor?.takeUnless { it.isShutdown }?.let { return it }
+            return Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "myMusic-rhythm").apply {
+                    priority = Thread.NORM_PRIORITY - 1
+                    isDaemon = true
+                }
+            }.also { executor = it }
+        }
+    }
 
     private companion object {
         const val NO_BOUNDARY = Long.MIN_VALUE
 
         /** 排队中的分析窗口上限：16 帧约半秒，盖得住起播时一口气灌进来的缓冲。 */
         const val WINDOW_POOL = 16
+
+        /** 单块缓冲最多批处理这么多窗口（约 34 秒 @48kHz），防止异常大缓冲一次分配过多内存。 */
+        const val MAX_BATCH_WINDOWS = 1024
     }
 }

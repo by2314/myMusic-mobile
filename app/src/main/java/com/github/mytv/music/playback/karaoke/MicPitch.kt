@@ -43,11 +43,15 @@ class OutputReference(private val seconds: Int = 4) : OutputTap {
         val buffer = ring
         val size = buffer.size
         val start = written
-        var index = (start % size).toInt()
-        for (i in 0 until frames) {
-            buffer[index] = (samples[2 * i] + samples[2 * i + 1]) * 0.5f
-            index++
-            if (index == size) index = 0
+        val index = (start % size).toInt()
+        val first = minOf(frames, size - index)
+        // 写到环形缓冲回绕点前一段、回绕点后一段，循环里不用逐样本判断回绕
+        for (i in 0 until first) {
+            buffer[index + i] = (samples[2 * i] + samples[2 * i + 1]) * 0.5f
+        }
+        var writtenInSecond = 0
+        for (i in first until frames) {
+            buffer[writtenInSecond++] = (samples[2 * i] + samples[2 * i + 1]) * 0.5f
         }
         written = start + frames
         expectUs = songTimeUs + frames * 1_000_000L / sampleRate
@@ -74,12 +78,10 @@ class OutputReference(private val seconds: Int = 4) : OutputTap {
         val first = Math.floorDiv((startUs - base) * rate, 1_000_000L)
         if (first < 0 || first + count > end || first < end - buffer.size + rate / 10) return false
         val size = buffer.size
-        var index = (first % size).toInt()
-        for (i in 0 until count) {
-            out[i] = buffer[index]
-            index++
-            if (index == size) index = 0
-        }
+        val index = (first % size).toInt()
+        val head = minOf(count, size - index)
+        System.arraycopy(buffer, index, out, 0, head)
+        if (head < count) System.arraycopy(buffer, 0, out, head, count - head)
         return sequence == seq
     }
 

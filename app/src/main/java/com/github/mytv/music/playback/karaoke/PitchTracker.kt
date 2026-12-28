@@ -32,17 +32,20 @@ internal class Yin(
     private val handle = RhythmNative.yinCreate(sampleRate, window, threshold).also {
         check(it != 0L) { "Rust YIN init failed" }
     }
+    // 0..7 存候选 MIDI，第 8 个存整窗 RMS：一次 JNI 调用把分析结果全部带回来
+    private val result = FloatArray(MAX_CANDIDATES + 1)
+    private var cachedRms = 0f
 
     /** 上一次 [analyze] 的候选个数。 */
     var candidates = 0
         private set
 
     /** 上一次 [analyze] 整窗的均方根，约 0..1。 */
-    val rms: Float get() = RhythmNative.yinRms(handle)
+    val rms: Float get() = cachedRms
 
     fun candidateHz(i: Int): Float = RhythmNative.yinCandidateHz(handle, i)
 
-    fun candidateMidi(i: Int): Float = midiOf(candidateHz(i).toDouble())
+    fun candidateMidi(i: Int): Float = result[i]
 
     /** 候选那个谷的 CMNDF 值（越小越像周期信号）。 */
     fun candidateValue(i: Int): Float = RhythmNative.yinCandidateValue(handle, i)
@@ -52,7 +55,8 @@ internal class Yin(
      * （静音、底噪省掉 FFT），[rms] 照样更新。
      */
     fun analyze(samples: FloatArray, offset: Int, minRms: Float = 0f): Int {
-        candidates = RhythmNative.yinAnalyze(handle, samples, offset, minRms)
+        candidates = RhythmNative.yinAnalyzeCandidates(handle, samples, offset, minRms, result)
+        cachedRms = result[MAX_CANDIDATES]
         return candidates
     }
 
@@ -72,6 +76,7 @@ internal class Yin(
         const val THRESHOLD = 0.20
         const val MIN_HZ = 65.0
         const val MAX_HZ = 1000.0
+        private const val MAX_CANDIDATES = 8
 
         /** 窗长：2048 @ 48kHz 的时长（约 42.7ms）换算到 [sampleRate]，取偶数。 */
         fun windowFor(sampleRate: Int): Int = (((sampleRate * 2048L + 24_000) / 48_000).toInt() and 1.inv()).coerceAtLeast(64)

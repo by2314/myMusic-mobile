@@ -16,14 +16,30 @@ import androidx.compose.ui.unit.dp
 import com.github.mytv.music.aggregate.TrackNormalizer
 import com.github.mytv.music.data.Song
 
+private val COLLECTION_QUERY_SPLIT = Regex("""\s+""")
+private val songTextCache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Song, String>())
+
+private fun queryTerms(query: String): List<String> =
+    query.trim().split(COLLECTION_QUERY_SPLIT).filter { it.isNotBlank() }.map(TrackNormalizer::keyOf).filter { it.isNotBlank() }
+
+private fun normalizedSongText(song: Song): String =
+    songTextCache[song] ?: TrackNormalizer.keyOf(listOf(song.name, song.artist, song.album).joinToString(" ")).also {
+        songTextCache[song] = it
+    }
+
 /** 歌单内检索：多个关键词按 AND 匹配歌名、歌手和专辑，结果保持原顺序。 */
-fun songMatchesCollectionQuery(song: Song, query: String): Boolean = filterCollectionSongs(listOf(song), query).isNotEmpty()
+fun songMatchesCollectionQuery(song: Song, query: String): Boolean {
+    val terms = queryTerms(query)
+    if (terms.isEmpty()) return true
+    val text = normalizedSongText(song)
+    return terms.all(text::contains)
+}
 
 fun filterCollectionSongs(songs: List<Song>, query: String): List<Song> {
-    val terms = query.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }.map(TrackNormalizer::keyOf).filter { it.isNotBlank() }
+    val terms = queryTerms(query)
     if (terms.isEmpty()) return songs
     return songs.filter { song ->
-        val text = TrackNormalizer.keyOf(listOf(song.name, song.artist, song.album).joinToString(" "))
+        val text = normalizedSongText(song)
         terms.all(text::contains)
     }
 }

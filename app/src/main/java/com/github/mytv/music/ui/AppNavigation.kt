@@ -199,6 +199,8 @@ fun MyMusicApp(model: MusicViewModel) {
     val platformImport by model.platformImport.collectAsState()
     val aiClassifying by model.aiClassifying.collectAsState()
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext as com.github.mytv.music.MyMusicApp }
+    val harnessStore = remember(appContext) { appContext.harnessStore }
     // 冷启动异步取一次并写“已提示”标记；报告保留在本机，关于页仍可查看。
     var startupCrash by remember { mutableStateOf<CrashReport?>(null) }
     LaunchedEffect(context) {
@@ -206,14 +208,12 @@ fun MyMusicApp(model: MusicViewModel) {
     }
 
     val actions = remember(model) { MusicActions(model) }
-    // 进程级 myHarness 运行时；入口在“我的”、播放页和歌单 / 专辑页
-    val harness = remember(context) {
-        (context.applicationContext as com.github.mytv.music.MyMusicApp).harness
-    }
+    // 进程级 myHarness 运行时随首次打开 myHarness 才创建；根界面只观察它是否已挂上
+    val harness by com.github.mytv.music.harness.HarnessUi.runtime.collectAsState()
+    val noHarnessState = remember { kotlinx.coroutines.flow.MutableStateFlow<com.github.mytv.music.harness.HarnessUiState?>(null) }
+    val harnessUiState by (harness?.state ?: noHarnessState).collectAsState()
     // 分类授权对话框放在根级：加歌面板从播放页等任意路由打开时也要能弹权限确认
-    val pendingPermission by remember(harness) {
-        harness.state.map { it.pendingPermission }.distinctUntilChanged()
-    }.collectAsState(initial = harness.state.value.pendingPermission)
+    val pendingPermission = harnessUiState?.pendingPermission
     val snackbar = remember { SnackbarHostState() }
     val nav = rememberNavController()
     val window = rememberAppWindow(state.appearance.layout)
@@ -235,9 +235,10 @@ fun MyMusicApp(model: MusicViewModel) {
     val swipePrefs = rememberUpdatedState(state.swipe)
     val screenReader = rememberUpdatedState(rememberScreenReaderOn())
     var swipePlaylistSong by remember { mutableStateOf<Song?>(null) }
-    // 推荐卡「手动选择」：根级常驻收集，收到歌曲就打开加歌面板（key 只用进程级 runtime，不重复订阅）
+    // 推荐卡「手动选择」：运行时创建后常驻收集，收到歌曲就打开加歌面板
     LaunchedEffect(harness) {
-        harness.playlistPicker.collect { song -> swipePlaylistSong = song }
+        val runtime = harness ?: return@LaunchedEffect
+        runtime.playlistPicker.collect { song -> swipePlaylistSong = song }
     }
     val swipeEnv = remember(actions) {
         SongSwipeEnv(
@@ -396,10 +397,10 @@ fun MyMusicApp(model: MusicViewModel) {
     val route = backStack?.destination?.route
     LaunchedEffect(route, window.isPhone) {
         if (route == null) return@LaunchedEffect
-        if (harness.store.settings.value.permissions.browseRecordTitles) {
-            harness.store.recordBrowse(harness.browseLabel(route))
+        if (harnessStore.settings.value.permissions.browseRecordTitles) {
+            harnessStore.recordBrowse(com.github.mytv.music.harness.harnessBrowseLabel(route))
         } else {
-            harness.store.recordBrowse(route)
+            harnessStore.recordBrowse(route)
         }
         val owner = nav.currentBackStack.value.asReversed().firstNotNullOfOrNull { tabOf(it.destination.route, window.isPhone) }
         if (owner != null) selectedTab = owner
@@ -407,29 +408,29 @@ fun MyMusicApp(model: MusicViewModel) {
 
     // 每次回到前台都通知一次：从“安装未知来源”设置页授权返回后要靠它继续安装
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onAppForeground() }
-    LaunchedEffect(Unit) {
-        // 两个互不相关的收集器合并成一个 effect，少一套协程与 effect 节点
-        launch { model.syncEvents.collect { event -> snackbar.showSnackbar(event.message) } }
-        launch {
-            harness.navigation.collect { target ->
-                when {
-                    target.startsWith("settings") -> openSettings(target)
-                    target == "library" -> openTab(TopTab.Library.route)
-                    target == "charts" -> openTab(TopTab.Charts.route)
-                    target == "playlists" -> openTab(TopTab.Playlists.route)
-                    target == "search" -> openTab(TopTab.Search.route)
-                    target == "favorites" -> navigateRoute("favorites") { launchSingleTop = true }
-                    target == "history" -> navigateRoute("history") { launchSingleTop = true }
-                    target == "downloads" -> navigateRoute("downloads") { launchSingleTop = true }
-                    target == "stats" -> navigateRoute("stats") { launchSingleTop = true }
-                    target == "syncCenter" -> navigateRoute("syncCenter") { launchSingleTop = true }
-                    target == com.github.mytv.music.ui.local.LOCAL_MUSIC_ROUTE ->
-                        navigateRoute(target) { launchSingleTop = true }
-                    target == com.github.mytv.music.ui.local.CLOUD_MUSIC_ROUTE ->
-                        navigateRoute(target) { launchSingleTop = true }
-                }
+    LaunchedEffect(harness) {
+        val runtime = harness ?: return@LaunchedEffect
+        runtime.navigation.collect { target ->
+            when {
+                target.startsWith("settings") -> openSettings(target)
+                target == "library" -> openTab(TopTab.Library.route)
+                target == "charts" -> openTab(TopTab.Charts.route)
+                target == "playlists" -> openTab(TopTab.Playlists.route)
+                target == "search" -> openTab(TopTab.Search.route)
+                target == "favorites" -> navigateRoute("favorites") { launchSingleTop = true }
+                target == "history" -> navigateRoute("history") { launchSingleTop = true }
+                target == "downloads" -> navigateRoute("downloads") { launchSingleTop = true }
+                target == "stats" -> navigateRoute("stats") { launchSingleTop = true }
+                target == "syncCenter" -> navigateRoute("syncCenter") { launchSingleTop = true }
+                target == com.github.mytv.music.ui.local.LOCAL_MUSIC_ROUTE ->
+                    navigateRoute(target) { launchSingleTop = true }
+                target == com.github.mytv.music.ui.local.CLOUD_MUSIC_ROUTE ->
+                    navigateRoute(target) { launchSingleTop = true }
             }
         }
+    }
+    LaunchedEffect(Unit) {
+        launch { model.syncEvents.collect { event -> snackbar.showSnackbar(event.message) } }
         model.events.collect { event ->
             when (event) {
                 // 详情页按 key 入栈：专辑页里点“更多专辑”、歌手页点专辑都是压一层，返回回到上一层
@@ -739,7 +740,7 @@ fun MyMusicApp(model: MusicViewModel) {
             PlayerTheme { SleepTimerSheet(state, sleep, actions, onDismiss = { timerOpen = false }) }
         }
         pendingPermission?.let { request ->
-            HarnessPermissionDialog(request, harness)
+            harness?.let { runtime -> HarnessPermissionDialog(request, runtime) }
         }
         SideEffect {
             com.github.mytv.music.ui.karaoke.KaraokeUi.singSong = { song ->
@@ -751,7 +752,7 @@ fun MyMusicApp(model: MusicViewModel) {
             // 播放页、歌单 / 专辑页呼出 myHarness：带上场景上下文，关掉盖在上面的播放页再进对话页
             com.github.mytv.music.harness.HarnessUi.open = { request ->
                 if (request.source == "player") actions.closePlayer()
-                harness.setSceneContext(request)
+                com.github.mytv.music.harness.HarnessUi.pendingScene.value = request
                 navigateRoute("harness") { launchSingleTop = true }
             }
         }
