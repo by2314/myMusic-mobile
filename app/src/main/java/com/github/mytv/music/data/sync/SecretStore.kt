@@ -11,7 +11,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class SecretStore(private val context: Context) {
-    private val preferences = context.getSharedPreferences("mymusic_secrets", Context.MODE_PRIVATE)
+    // 首次真正读写密钥时才加载 SharedPreferences，避免 Application 启动时在主线程读盘
+    private val preferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        context.applicationContext.getSharedPreferences("mymusic_secrets", Context.MODE_PRIVATE)
+    }
     private val alias = "mymusic_sync_token"
 
     fun hasToken(provider: String): Boolean = preferences.contains(key(provider))

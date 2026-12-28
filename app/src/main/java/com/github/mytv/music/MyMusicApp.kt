@@ -274,7 +274,7 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
         })
         repository = MusicRepository()
         secretStore = SecretStore(this)
-        settings = SettingsStore(this, harnessStore)
+        settings = SettingsStore(this) { harnessStore }
         appScope.launch(Dispatchers.IO) {
             // 所有设置读取也会通过同一事务迁移，失败保留原配置供下一次重试。
             runCatching { settings.readAiSettings() }
@@ -325,17 +325,27 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
         )
         subsonic.onLocalChange = sync::onLocalChange
         // 本地歌的线索跟着歌单同步：建快照时从本地音乐库取，合并完写回；线索一变（换匹配、上传、删云端）就防抖同步
-        sync.localRefs = localLibrary.syncRefs
-        localLibrary.onRefsChanged = { sync.onLocalChange() }
+        sync.localRefs = object : com.github.mytv.music.data.sync.LocalSyncRefs {
+            override suspend fun snapshotRefs(keys: Set<String>) =
+                this@MyMusicApp.localLibrary.syncRefs.snapshotRefs(keys)
+
+            override suspend fun applyRefs(tracks: Collection<com.github.mytv.music.data.sync.SyncTrack>) =
+                this@MyMusicApp.localLibrary.syncRefs.applyRefs(tracks)
+        }
         // 洛雪自定义音源跟着同步走：脚本正文进同步文件，换设备直接能播
         sync.lxStore = LxSources.syncStore()
-        // 本地音乐：启动后等一会儿做一遍增量扫描（没给权限、没加文件夹时什么都不做）
-        localLibrary.startupScan()
-        // 上传队列：放回上次没传完的；没有后台任务可用（解锁前的进程）时 runner 为空，在进程里直接传
-        if (backgroundWork) {
-            localUploads.runner = com.github.mytv.music.data.local.LocalUploadWorker.runner(this, appScope)
+        // 本地音乐库和上传队列首次构造要读偏好、检查点并启动数据库观察，放到后台线程不占启动主线程；
+        // 同步层真正要用本地线索时会通过上面的委托按需创建 LocalLibrary
+        appScope.launch(Dispatchers.Default) {
+            localLibrary.onRefsChanged = { sync.onLocalChange() }
+            // 本地音乐：启动后等一会儿做一遍增量扫描（没给权限、没加文件夹时什么都不做）
+            localLibrary.startupScan()
+            // 上传队列：放回上次没传完的；没有后台任务可用（解锁前的进程）时 runner 为空，在进程里直接传
+            if (backgroundWork) {
+                localUploads.runner = com.github.mytv.music.data.local.LocalUploadWorker.runner(this@MyMusicApp, appScope)
+            }
+            localUploads.start()
         }
-        localUploads.start()
         // 日志导出用的设备和版本信息（会构造所有 provider），放后台采，不挡首屏
         appScope.launch(Dispatchers.IO) { AppLog.captureHeader(this@MyMusicApp) }
         // 播放上报：开关、落盘的设备指纹、平台 Cookie 都从设置里来，

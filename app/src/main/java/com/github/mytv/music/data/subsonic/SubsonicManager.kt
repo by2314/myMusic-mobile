@@ -21,7 +21,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.TimeUnit
 
 class SubsonicSecurityStore(context: Context) {
-    private val prefs = context.getSharedPreferences("subsonic_security", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        appContext.getSharedPreferences("subsonic_security", Context.MODE_PRIVATE)
+    }
 
     fun pinned(account: SubsonicAccount): WebDavCertificate? {
         val base = account.baseUrl ?: return null

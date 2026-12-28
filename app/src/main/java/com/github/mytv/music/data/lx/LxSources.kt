@@ -93,6 +93,7 @@ object LxSources : LxPlayback {
      */
     suspend fun refreshStaleCapabilities() = importMutex.withLock {
         val sourceStore = store ?: return@withLock
+        sourceStore.awaitLoaded()
         var changed = false
         for (record in sourceStore.records.value.filter { it.needsCapabilityRefresh() }) {
             val script = try {
@@ -121,6 +122,7 @@ object LxSources : LxPlayback {
 
     override suspend fun resolve(songs: List<Song>, quality: String): LxPlaybackResult? {
         val sourceStore = store ?: return null
+        sourceStore.awaitLoaded()
         val failures = synchronized(failedLock) { failedScripts.mapValues { it.value.toSet() } }
         pruneResolveFailures()
         val attempts = orderedLxAttempts(sourceStore.records.value, songs) { songKey, recordId ->
@@ -313,6 +315,7 @@ object LxSources : LxPlayback {
     private object SyncBridge : LxSyncStore {
         override suspend fun snapshot(): List<SyncLxSource> {
             val sourceStore = store ?: return emptyList()
+            sourceStore.awaitLoaded()
             val live = sourceStore.records.value.mapIndexedNotNull { position, record ->
                 val script = try {
                     sourceStore.readScript(record.id)
@@ -344,6 +347,7 @@ object LxSources : LxPlayback {
 
         override suspend fun apply(sources: List<SyncLxSource>, removeAbsent: Boolean) {
             val sourceStore = store ?: return
+            sourceStore.awaitLoaded()
             importMutex.withLock {
                 // 云端没有的音源、云端带墓碑的音源：都是「别处已经删了」，用 forget 不产生新的删除记录，
                 // 否则本机会把这份删除再传回去
@@ -514,6 +518,7 @@ object LxSources : LxPlayback {
         val hash = script.sha256()
         return importMutex.withLock {
             val sourceStore = requireStore()
+            sourceStore.awaitLoaded()
             if (replaceId != null) require(sourceStore.get(replaceId) != null) { "音源已删除，停止更新" }
             val existing = if (replaceId != null) {
                 sourceStore.get(replaceId)

@@ -198,7 +198,8 @@ class LocalLibrary(
     private val permissionTick = MutableStateFlow(0)
     private val matchCache = ConcurrentHashMap<String, Song>()
     // 只在本机记录“进入 native / 普通失败 / 崩溃隔离”；不参与跨设备同步，也不改 Room schema。
-    private val processing = LocalProcessingCheckpoints(this.context)
+    // 首次使用时再读检查点并恢复中断标记，避免在 Application 启动主线程做 SharedPreferences 读盘
+    private val processing by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { LocalProcessingCheckpoints(this.context) }
 
     val matcher = LocalMatcher(this.context, repository) { settings.state.first() }
 

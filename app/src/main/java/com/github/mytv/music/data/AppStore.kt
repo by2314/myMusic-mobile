@@ -438,10 +438,12 @@ internal fun parseHiddenTabs(raw: String?): Set<String> =
 
 class SettingsStore(
     private val context: Context,
-    private val harnessStore: HarnessStore = HarnessStore(
-        context, com.github.mytv.music.data.sync.SecretStore(context),
-    ),
+    harnessStoreProvider: () -> HarnessStore = {
+        HarnessStore(context, com.github.mytv.music.data.sync.SecretStore(context))
+    },
 ) {
+    // HarnessStore 构造会读 3 个 SharedPreferences 并解析 JSON；延迟到后台设置流首次使用时再创建
+    private val harnessStore: HarnessStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { harnessStoreProvider() }
     private val providerKey = stringPreferencesKey("provider")
     private val chartsSourceKey = stringPreferencesKey("charts_source")
     private val playlistsSourceKey = stringPreferencesKey("playlists_source")

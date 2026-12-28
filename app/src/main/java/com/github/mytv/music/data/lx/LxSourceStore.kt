@@ -2,10 +2,13 @@ package com.github.mytv.music.data.lx
 
 import android.content.Context
 import android.util.AtomicFile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -24,8 +27,23 @@ class LxSourceStore(context: Context) {
     private val tombstonesFile = File(directory, "deleted.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private val mutex = Mutex()
-    private val mutableRecords = MutableStateFlow(readRecords())
+    private val loaded = CompletableDeferred<Unit>()
+    private val mutableRecords = MutableStateFlow<List<LxSourceRecord>>(emptyList())
     val records: StateFlow<List<LxSourceRecord>> = mutableRecords.asStateFlow()
+
+    init {
+        // 首屏不读盘：sources.json 在 IO 线程解析，读完再发布到 records；写操作先 awaitLoaded 防止覆盖旧数据
+        CoroutineScope(Dispatchers.IO).launch {
+            val initial = readRecords()
+            mutableRecords.value = initial
+            loaded.complete(Unit)
+        }
+    }
+
+    /** 等首次元数据读取完成；所有写操作和依赖 records 的挂起路径都要先等它。 */
+    suspend fun awaitLoaded() {
+        loaded.await()
+    }
 
     fun get(id: String): LxSourceRecord? = mutableRecords.value.firstOrNull { it.id == id }
     fun findByUrl(url: String): LxSourceRecord? = mutableRecords.value.firstOrNull {
@@ -33,6 +51,7 @@ class LxSourceStore(context: Context) {
     }
 
     suspend fun readScript(id: String): String = withContext(Dispatchers.IO) {
+        awaitLoaded()
         val record = get(id) ?: throw IllegalArgumentException("音源不存在或已删除")
         val file = scriptFile(id, record.scriptHash)
         val bytes = try {
@@ -45,6 +64,7 @@ class LxSourceStore(context: Context) {
     }
 
     suspend fun save(record: LxSourceRecord, script: String): LxSourceRecord = withContext(Dispatchers.IO) {
+        awaitLoaded()
         mutex.withLock {
             val current = mutableRecords.value
             require(record.id.isNotBlank() && record.name.isNotBlank()) { "音源信息不完整" }
@@ -67,6 +87,7 @@ class LxSourceStore(context: Context) {
     suspend fun setEnabled(id: String, enabled: Boolean) = update(id) { it.copy(enabled = enabled) }
 
     suspend fun move(id: String, delta: Int) = withContext(Dispatchers.IO) {
+        awaitLoaded()
         mutex.withLock {
             val current = mutableRecords.value.toMutableList()
             val from = current.indexOfFirst { it.id == id }
@@ -80,6 +101,7 @@ class LxSourceStore(context: Context) {
     }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
+        awaitLoaded()
         mutex.withLock {
             val current = mutableRecords.value
             if (current.none { it.id == id }) return@withLock
@@ -94,11 +116,13 @@ class LxSourceStore(context: Context) {
 
     /** 同步写回后只保留还没被同步文件承认的删除记录（它们要继续上传，别的地方才能跟着删）。 */
     suspend fun keepTombstones(ids: Set<String>) = withContext(Dispatchers.IO) {
+        awaitLoaded()
         mutex.withLock { writeTombstones(readTombstones().filterKeys { it !in ids }) }
     }
 
     /** 不写删除标记地删掉：从云端恢复、清空本机时用，不能反过去把别的设备上的音源也删了。 */
     suspend fun forget(id: String) = withContext(Dispatchers.IO) {
+        awaitLoaded()
         mutex.withLock {
             val current = mutableRecords.value
             if (current.none { it.id == id }) return@withLock
@@ -120,6 +144,7 @@ class LxSourceStore(context: Context) {
 
     private suspend fun update(id: String, transform: (LxSourceRecord) -> LxSourceRecord) {
         withContext(Dispatchers.IO) {
+            awaitLoaded()
             mutex.withLock {
                 val current = mutableRecords.value
                 val index = current.indexOfFirst { it.id == id }
