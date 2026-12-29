@@ -39,12 +39,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -170,8 +168,6 @@ class SyncCoordinator(
         "gitee" to GiteeSyncProvider(),
         WebDavSyncProvider.ID to webDavProvider,
     )
-    fun availableProviders(): List<Pair<String, String>> =
-        providers.values.map { it.id to it.label }
 
     private val mutex = Mutex()
     private var pendingInitial: PendingInitial? = null

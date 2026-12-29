@@ -122,7 +122,6 @@ internal object LatentTuning {
     const val MESH_DISTORTION = 0.8f
     const val MESH_SWIRL = 0.1f
     const val OVERLAY_OPACITY = 0.35f
-    const val GRAIN_OVERLAY = 0.01f
 
     /** Dithering 的 sizing：fit none、scale 0.6（shaders-react 的默认预设）。 */
     const val DITHER_PATTERN_SCALE = 0.6f
@@ -181,51 +180,8 @@ internal object PaperShaders {
      * Dithering（shape warp、type 4x4）一个像素的 shape + (bayer − 0.5)；≥ 0.5 时是前景色。参数同 [meshGradient]，
      * [pixelRatio] 是 u_pixelRatio，[pxSize] 是 u_pxSize（CSS 像素），sizing 按 fit none、[scale]。
      */
-    fun ditheringValue(
-        fragX: Float,
-        fragY: Float,
-        width: Float,
-        height: Float,
-        pixelRatio: Float,
-        pxSize: Float,
-        time: Float,
-        scale: Float = LatentTuning.DITHER_PATTERN_SCALE,
-    ): Float {
-        val t = 0.5f * time
-        val px = pxSize * pixelRatio
-        val cellX = (fragX - 0.5f * width) / px
-        val cellY = (fragY - 0.5f * height) / px
-        val pixelizedX = (floor(cellX) + 0.5f) * px
-        val pixelizedY = (floor(cellY) + 0.5f) * px
-        // 图案坐标：normalizedUV × 分辨率 ÷ 像素比 ÷ scale + 0.5（origin 居中、没有偏移和旋转时其余几项都是 0）
-        val sx = ((pixelizedX / width) * width / pixelRatio / scale + 0.5f) * 0.003f
-        val sy = ((pixelizedY / height) * height / pixelRatio / scale + 0.5f) * 0.003f
-        val phase = warpPhase(sx, sy, t, ::cosF)
-        val shape = warpShape(abs(sinF(phase)))
-        val bx = (fract(cellX / 4f) * 4f).toInt()
-        val by = (fract(cellY / 4f) * 4f).toInt()
-        return shape + (BAYER_4X4[by * 4 + bx] / 16f - 0.5f)
-    }
 
-    /** warp 图案：shapeUV 先乘 0.003，五轮扭曲，返回 sin 里的相位 t − y − x。 */
-    inline fun warpPhase(x0: Float, y0: Float, t: Float, cos: (Float) -> Float): Float {
-        var x = x0
-        var y = y0
-        x += 0.6f * cos(2.5f * y + t)
-        y += 0.6f * cos(1.5f * x + t)
-        x += 0.3f * cos(5f * y + t)
-        y += 0.3f * cos(3f * x + t)
-        x += 0.2f * cos(7.5f * y + t)
-        y += 0.2f * cos(4.5f * x + t)
-        x += 0.15f * cos(10f * y + t)
-        y += 0.15f * cos(6f * x + t)
-        x += 0.12f * cos(12.5f * y + t)
-        y += 0.12f * cos(7.5f * x + t)
-        return t - y - x
-    }
 
-    /** shape = smoothstep(0.02, 1, 0.15 / max(0.001, |sin 相位|))。 */
-    fun warpShape(absSin: Float): Float = smoothstep(0.02f, 1f, 0.15f / max(0.001f, absSin))
 
     /**
      * 每档 Bayer 值 k（0..15）的判定角：相位到 π 整数倍的距离不超过它时是前景。shape 随 |sin| 单调减，

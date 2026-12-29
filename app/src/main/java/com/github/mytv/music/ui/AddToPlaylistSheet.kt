@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Button
@@ -38,7 +37,6 @@ import com.github.mytv.music.data.ProviderInfo
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.ai.AiSettings
 import com.github.mytv.music.harness.HarnessConfig
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.harness.rememberHarnessRuntime
 import com.github.mytv.music.ui.library.libraryPlaylistGroups
 import kotlinx.coroutines.CancellationException

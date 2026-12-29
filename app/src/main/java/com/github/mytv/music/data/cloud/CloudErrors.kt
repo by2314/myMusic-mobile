@@ -102,7 +102,6 @@ object CloudMessages {
     const val CLOUD_UNREACHABLE = "云端暂时连不上"
     const val CLOUD_DELETED = "云端文件已删除"
     const val WEBDAV_UNAUTHORIZED = "WebDAV 密码不对或已失效"
-    const val WEBDAV_NO_RANGE = "这个服务器要整首下载后才能播"
     const val CANCELLED = "已取消"
     const val EMPTY_FILE = "文件是空的，没法上传"
     const val NO_LYRICS = "这首没有找到歌词"

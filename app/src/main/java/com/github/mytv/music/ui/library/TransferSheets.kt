@@ -120,7 +120,6 @@ import com.github.mytv.music.ui.components.AppLoading
 import com.github.mytv.music.ui.components.CollectionSearchField
 import com.github.mytv.music.ui.components.ConnectedToggleGroup
 import com.github.mytv.music.ui.components.ListRow
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.LocalSheetClose
 import com.github.mytv.music.ui.components.ProviderIcon
 import com.github.mytv.music.ui.components.SectionLabel

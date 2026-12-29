@@ -2,7 +2,6 @@ package com.github.mytv.music.harness
 
 import android.util.Base64
 import com.github.mytv.music.MyMusicApp
-import com.github.mytv.music.aggregate.CanonicalTrack
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.ai.AiSettings
 import com.github.mytv.music.data.ai.AiSuggestionException
@@ -28,13 +27,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -412,34 +407,6 @@ class HarnessRuntime(app: MyMusicApp, vm: MusicViewModel, actions: MusicActions)
         }
     }
 
-    fun deleteSession(id: String) {
-        if (state.value.busy || state.value.applying) return
-        val rest = state.value.sessions.filterNot { it.id == id }
-        store.saveSessions(rest)
-        if (state.value.session.id == id) {
-            clearReferences()
-            attachmentBytes.clear()
-            val next = rest.firstOrNull() ?: store.newSession()
-            if (rest.isEmpty()) store.saveSessions(listOf(next))
-            store.setLastSessionId(next.id)
-            _state.update {
-                it.copy(
-                    session = next,
-                    sessions = store.sessions.value,
-                    agentMode = next.agentMode.ifBlank { "auto" },
-                    proposals = emptyList(), recommendation = null,
-                    context = null,
-                    attachments = emptyList(),
-                    trace = emptyList(),
-                    streamingText = "",
-                    draft = "",
-                    error = "",
-                )
-            }
-        } else {
-            _state.update { it.copy(sessions = store.sessions.value) }
-        }
-    }
 
     /** 清空当前会话的对话与附件；不影响收藏、最近播放或听歌统计。 */
     fun clearSession() {
@@ -502,23 +469,12 @@ class HarnessRuntime(app: MyMusicApp, vm: MusicViewModel, actions: MusicActions)
         _state.update { it.copy(attachments = it.attachments + PendingAttachment(meta, bytes)) }
     }
 
-    fun addAudioAttachment(bytes: ByteArray, durationMs: Long, mime: String = "audio/wav", source: String = "MICROPHONE") {
-        val meta = HarnessAttachmentMeta(
-            id = "att_" + UUID.randomUUID().toString().take(10),
-            kind = "AUDIO", mime = mime, source = source, durationMs = durationMs, label = "语音 ${durationMs / 1000} 秒",
-        )
-        _state.update { it.copy(attachments = it.attachments + PendingAttachment(meta, bytes)) }
-    }
 
     fun removeAttachment(id: String) {
         attachmentBytes.remove(id)
         _state.update { it.copy(attachments = it.attachments.filterNot { it.meta.id == id }) }
     }
 
-    fun clearAttachments() {
-        state.value.attachments.forEach { attachmentBytes.remove(it.meta.id) }
-        _state.update { it.copy(attachments = emptyList()) }
-    }
 
     fun addPendingAudioForDraft(bytes: ByteArray, durationMs: Long) {
         val meta = HarnessAttachmentMeta(
@@ -747,7 +703,6 @@ class HarnessRuntime(app: MyMusicApp, vm: MusicViewModel, actions: MusicActions)
         return if (ctx.isBlank()) "$common\n\n$role$skills" else "$common\n\n$role$skills\n\n$ctx"
     }
 
-    fun browseLabel(route: String): String = harnessBrowseLabel(route)
 
     private fun toOutbound(messages: List<HarnessChatMessage>): List<HarnessOutboundMessage> = messages.mapNotNull { m ->
         when (m.role) {

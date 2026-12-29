@@ -38,8 +38,6 @@ internal object BilibiliCdn {
         return hosts.any { lower == it || lower.endsWith(".$it") }
     }
 
-    /** 直接给整条 URL 判，省得调用方再写一遍域名切分。 */
-    fun coversUrl(url: String): Boolean = covers(url.hostFromUrl())
 
     /** 下载这类不走 ExoPlayer 的场景：给 OkHttp 请求加上的头。 */
     fun headers(url: String): Map<String, String> =

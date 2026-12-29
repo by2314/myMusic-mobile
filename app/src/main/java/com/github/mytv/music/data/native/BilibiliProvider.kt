@@ -63,8 +63,6 @@ private const val BILIBILI_QR_POLL_API =
 private const val BILIBILI_SEASON_PAGE_SIZE = 12
 /** 一次歌单最多取这么多集：合集动辄上千集，每集还要单独问一次 cid，全拉完要几百个请求。 */
 private const val SEASON_SONG_LIMIT = 120
-/** 搜索时顺带展开的分P总数上限：一个多P合集不能把整页搜索结果吃光。 */
-private const val SEARCH_EPISODE_BUDGET = 40
 private const val RECOMMENDED_PLAYLIST_LIMIT = 24
 /** 推荐歌单里只有头部几条补曲目数，后面的省掉一次请求。 */
 private const val RECOMMENDED_PLAYLIST_META_LIMIT = 12

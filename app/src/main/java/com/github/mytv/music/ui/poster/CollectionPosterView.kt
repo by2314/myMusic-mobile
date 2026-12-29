@@ -59,7 +59,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -97,11 +96,9 @@ import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.LocalOverlayPadding
 import com.github.mytv.music.ui.components.RequestDarkBars
 import com.github.mytv.music.ui.components.ShareChromeScheme
-import com.github.mytv.music.ui.player.AmbientClock
 import com.github.mytv.music.ui.theme.LocalAppearance
 import com.github.mytv.music.ui.theme.LocalSeedColor
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
 
 /**

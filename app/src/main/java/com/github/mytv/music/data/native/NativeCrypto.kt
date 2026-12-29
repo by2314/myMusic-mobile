@@ -78,11 +78,6 @@ object NativeCrypto {
         return cipher.doFinal(pkcs7Pad(data, 16))
     }
 
-    fun aesEcbDecrypt(data: ByteArray, key: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance("AES/ECB/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"))
-        return cipher.doFinal(data)
-    }
 
     fun aesCbcEncryptBase64(text: String, key: String, iv: String): String {
         val cipher = Cipher.getInstance("AES/CBC/NoPadding")

@@ -1646,7 +1646,6 @@ class LocalLibrary(
         const val EXTRA_FILE_NAME = "local_file"
         /** 匹配是别的设备同步来的占位（只知道平台和 ID，不知道平台上的歌名）。 */
         const val EXTRA_SYNCED_MATCH = "synced_match"
-        const val REASON_ELSEWHERE = "只在原来的设备上，这台设备没有这个文件"
         /** 用户在「换一个匹配」里选的那首记满分，合并时总能盖过自动匹配。 */
         const val USER_CONFIDENCE = 1f
         private const val QUERY_CHUNK = 500

@@ -4,7 +4,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * 汽水各接口回包的 JSON 取值小工具。名字带 `json` 前缀，免得和 SodaWelfare.kt 里
@@ -84,6 +83,3 @@ internal fun jsonBool(root: JsonObject?, vararg path: String): Boolean? = SodaJs
 internal fun jsonStringList(root: JsonObject?, key: String): List<String> = SodaJson.stringList(root, key)
 
 internal fun jsonObjList(root: JsonObject?, key: String): List<JsonObject> = SodaJson.objList(root, key)
-
-/** 长整型取不到的兜底：有的字段服务端给字符串、有的给数字。 */
-internal fun JsonObject.jsonLongOrZero(key: String): Long = jsonLong(this, key) ?: 0L

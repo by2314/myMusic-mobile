@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.mytv.music.MyMusicApp
-import com.github.mytv.music.aggregate.Availability
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.local.LOCAL_SOURCE
 import com.github.mytv.music.data.cloud.CloudProvider
@@ -172,18 +171,6 @@ internal fun rememberCloudEntryShort(): String {
     return cloudEntryShort(index)
 }
 
-/** 电视磁贴上那一行字。 */
-@Composable
-internal fun rememberLocalEntrySummary(): String {
-    val library = rememberLocalLibrary() ?: return ""
-    val uploadsHub = rememberLocalUploads()
-    val local by library.index.collectAsStateWithLifecycle()
-    val scan by library.scan.collectAsStateWithLifecycle()
-    val matching by library.matching.collectAsStateWithLifecycle()
-    val uploads = uploadsHub?.state?.collectAsStateWithLifecycle()?.value ?: LocalUploadState()
-    val summary = localEntrySummary(local, scan, matching, uploads)
-    return if (uploads.busy && uploads.paused == null) "$summary · 正在上传 ${uploads.current}/${uploads.total}" else summary
-}
 
 /**
  * 歌单、收藏、最近播放里的本地歌：这台设备上有文件时换成本地音乐库现在的显示信息（内嵌封面、匹配后的标题），

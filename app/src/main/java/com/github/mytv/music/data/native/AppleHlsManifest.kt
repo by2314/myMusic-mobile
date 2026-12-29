@@ -97,9 +97,6 @@ internal object AppleHlsManifest {
         return null
     }
 
-    private const val B64 =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-
     /**
      * 宽容的 base64 解码（忽略空白、允许省略 padding）。
      *

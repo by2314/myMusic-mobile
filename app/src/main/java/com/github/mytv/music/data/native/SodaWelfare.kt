@@ -184,8 +184,6 @@ object SodaWelfare {
     /** 官方客户端的 apply_status 取值。 */
     object ApplyFreeVipStatus {
         const val Success = 0
-        const val Risk = 1
-        const val DeviceReachLimit = 2
         const val HasApplied = 3
         const val OutOfActivity = 13
     }

@@ -164,9 +164,6 @@ internal open class NetEasePlayReporter(
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
-    /** 单测用来核对最终采用的设备号（注入值 / Cookie 回种值，走同一条判定）。 */
-    internal fun deviceIdForTest(cookie: String): String = resolveDeviceId(parseCookieJar(cookie))
-
     companion object {
         /** 启动时注入的设备号：落盘并随同步走，进程内所有实例共用一份。 */
         @Volatile

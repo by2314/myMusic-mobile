@@ -60,37 +60,6 @@ class InstallStatusReceiver : BroadcastReceiver() {
             intent.getParcelableExtra(Intent.EXTRA_INTENT)
         }
 
-    private fun showConfirmationNotification(context: Context, confirm: Intent) {
-        val manager = ensureChannel(context) ?: run {
-            showConfirmationToast(context)
-            return
-        }
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            0,
-            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_mymusic)
-            .setContentTitle("确认安装 myMusic 更新")
-            .setContentText("系统需要你的确认，点此继续安装。")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("系统需要你的确认，点此继续安装。"))
-            .setContentIntent(contentIntent)
-            .setAutoCancel(true)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
-        val enabled = Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
-            runCatching { manager.areNotificationsEnabled() }.getOrDefault(false)
-        if (enabled) {
-            runCatching { manager.notify(NOTIFICATION_ID, notification) }
-                .onFailure { showConfirmationToast(context) }
-        } else {
-            showConfirmationToast(context)
-        }
-    }
-
     private fun showFailureNotification(context: Context, text: String) {
         val manager = ensureChannel(context) ?: run {
             Toast.makeText(context, text, Toast.LENGTH_LONG).show()
@@ -121,9 +90,6 @@ class InstallStatusReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun showConfirmationToast(context: Context) {
-        Toast.makeText(context, "系统需要确认安装，请打开 myMusic 继续", Toast.LENGTH_LONG).show()
-    }
 
     private fun ensureChannel(context: Context): NotificationManager? {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null

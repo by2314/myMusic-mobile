@@ -35,5 +35,4 @@ android {
 dependencies {
     api(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.annotation)
-    compileOnly(libs.checker.qual)
 }

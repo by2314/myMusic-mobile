@@ -6,7 +6,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
-import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -28,8 +27,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.window.layout.WindowInfoTracker
-import com.github.mytv.music.data.RemoteShortcutAction
-import com.github.mytv.music.ui.RemoteShortcutKeyHandler
 import com.github.mytv.music.ui.isLauncherEntry
 import com.github.mytv.music.ui.components.Fold
 import com.github.mytv.music.ui.components.LocalWindowFold
@@ -56,9 +53,6 @@ private data class RootThemeInput(
 
 class MainActivity : ComponentActivity() {
     private val model get() = (application as com.github.mytv.music.MyMusicApp).musicViewModel
-    private val remoteShortcutKeys = RemoteShortcutKeyHandler { action ->
-        if (action == RemoteShortcutAction.Exit) finish() else model.runRemoteShortcut(action)
-    }
     private val fold = MutableStateFlow<Fold?>(null)
 
     /**
@@ -189,18 +183,6 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
     }
 
-    /**
-     * 遥控器快捷指令在 Compose 之前拦按键：命中的键整个吃掉，没绑定的照常交给界面和系统。
-     * 只在电视布局下生效；设置页里的按键捕获对话框是独立窗口，按键不会经过这里。
-     */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val bindings = model.remoteShortcuts.value
-        if (bindings.isNotEmpty() && model.remoteShortcutKeysEnabled() && remoteShortcutKeys.handle(event, bindings)) {
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -223,10 +205,5 @@ class MainActivity : ComponentActivity() {
     private fun openExternalFile(intent: Intent?) {
         val open = ExternalFiles.read(intent) ?: return
         model.openExternalFile(open)
-    }
-
-    override fun onDestroy() {
-        remoteShortcutKeys.cancel()
-        super.onDestroy()
     }
 }

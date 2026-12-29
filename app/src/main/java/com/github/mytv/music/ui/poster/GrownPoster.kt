@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -237,7 +236,6 @@ internal fun advanceCookieSpin(angle: Float, elapsedNanos: Long): Float =
 /** 底部控件行和“别的歌”操作行的最小高度（48dp 触控高度）。 */
 private val ControlsHeight = 48.dp
 private val ChipShape = RoundedCornerShape(8.dp)
-private val SeekFocusShape = RoundedCornerShape(16.dp)
 private const val CoverSaturation = 1.15f
 
 /**

@@ -1349,10 +1349,6 @@ internal fun miguAudioInfoBetter(candidate: MiguAudioInfo, current: MiguAudioInf
 
 /** 一个音质档与它的 tone 参数；同一档可能有多个 tone（24bit 有 ZQ24 和 ZQ 两种写法）。 */
 internal data class MiguQualityCandidate(val option: AudioQualityOption, val tones: List<String>) {
-    fun matchesTone(tone: String): Boolean {
-        val normalized = tone.trim().uppercase(Locale.ROOT)
-        return tones.any { it == normalized }
-    }
 }
 
 internal val MIGU_QUALITY_CANDIDATES: List<MiguQualityCandidate> = listOf(

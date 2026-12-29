@@ -363,10 +363,6 @@ internal class WallScene(
 
     fun rectAt(p: SlotPos): WallRect = display(p, slotWorld(p))
 
-    fun tileAt(p: SlotPos): WallTile {
-        val cells = rectsOf(p.bx, p.by)[p.slot]
-        return WallTile(p, songAt(p.bx, p.by, p.slot), cells, display(p, world(p.bx, p.by, cells)), p == grown)
-    }
 
     /** 镜头 [cam] 下要画的块：屏幕四周各多留两个格距。 */
     fun visibleBlocks(cam: WallPoint, viewport: WallViewport): BlockRange {

@@ -76,7 +76,6 @@ import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.player.BackdropScrim
 import com.github.mytv.music.ui.player.LocalLyricFont
 import com.github.mytv.music.ui.player.RhythmFeed
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.rememberSystemAnimationsOff
 import com.github.mytv.music.ui.theme.LocalAppearance
 import com.github.mytv.music.ui.player.share.LocalLyricPickProbe

@@ -36,7 +36,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.Call
 import okhttp3.Callback
@@ -1998,10 +1997,6 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         return playlists to SodaArtistApi.nextCursor(root)
     }
 
-    /** 我创建的歌单第一页；给账号卡片这类只展示几个的地方用。 */
-    internal suspend fun myPlaylists(cookie: String, count: Int = 50): List<Playlist> =
-        myPlaylistPage(cookie, "", count).first
-
     /**
      * 这个歌单能不能用当前账号改：出现在「我创建的歌单」里就能改。
      * null 表示没法判断（没登录 / 网络失败），调用方按「可以试」处理。
@@ -2090,64 +2085,10 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         return SodaPlaylistEdit.extractPlaylistId(root)
     }
 
-    /** 改名 / 改描述 / 改可见性；只传要改的字段。 */
-    suspend fun updatePlaylistInfo(
-        cookie: String,
-        playlistId: String,
-        name: String? = null,
-        description: String? = null,
-        isPrivate: Boolean? = null,
-    ) {
-        name?.let { SodaPlaylistEdit.checkName(it)?.let { message -> throw PlaylistWriteException(message, PlaylistWriteFailure.Other) } }
-        playlistWrite(
-            cookie,
-            SodaPlaylistEdit.UPDATE_PATH,
-            SodaPlaylistEdit.updateBody(playlistId, name, description, isPrivate),
-            "修改歌单",
-        )
-    }
 
-    /** 批量删除歌单。 */
-    suspend fun deletePlaylists(cookie: String, playlistIds: List<String>) {
-        val ids = SodaCollection.cleanIds(playlistIds)
-        if (ids.isEmpty()) return
-        playlistWrite(cookie, SodaPlaylistEdit.DELETE_PATH, SodaPlaylistEdit.deleteBody(ids), "删除歌单")
-    }
 
-    /** 歌单名敏感词检查：true = 命中。以写入回包为准，这个只做前端提示。 */
-    suspend fun playlistNameHasSensitiveWord(cookie: String, name: String): Boolean? {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty() || cookie.isBlank()) return null
-        val raw = pcGet(
-            SodaPlaylistEdit.WORD_CHECK_PATH,
-            listOf("content" to trimmed, "type" to SodaPlaylistEdit.WORD_CHECK_NAME),
-            cookie,
-        )
-        return SodaPlaylistEdit.sensitiveWordHit(SodaJson.parse(raw))
-    }
 
-    /** 导入外部歌单链接；返回新歌单 id。导入是异步的，进度靠 [playlistImportTasks] 查。 */
-    suspend fun importPlaylist(cookie: String, url: String): String {
-        val raw = businessPost(
-            SodaPlaylistEdit.IMPORT_PATH,
-            SodaPlaylistEdit.importBody(url),
-            cookie,
-            requireSigner = true,
-        ).body
-        val root = SodaJson.parse(raw)
-        if (!SodaPlaylistEdit.responseIsOk(root)) {
-            val code = SodaPlaylistEdit.responseCode(root)
-            throw PlaylistWriteException(
-                SodaPlaylistEdit.responseErrorMessage(root).ifEmpty { "汽水音乐导入歌单失败（$code）" },
-                PlaylistWriteFailure.Other,
-            )
-        }
-        return SodaPlaylistEdit.extractPlaylistId(root)
-    }
 
-    /** 查导入任务进度。 */
-    suspend fun playlistImportTasks(cookie: String, taskIds: List<String>): String =
-        businessPost(SodaPlaylistEdit.IMPORT_TASKS_PATH, SodaPlaylistEdit.importTasksBody(taskIds), cookie).body
 
     // ---------------- 收藏（对齐 libresoda collection.rs） ----------------
 
@@ -2181,30 +2122,7 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         return null
     }
 
-    /** 批量版：收藏多首（换源面板「把这批歌收藏到汽水」用）。 */
-    suspend fun collectTracks(cookie: String, songs: List<Song>) {
-        val ids = songs.map { songTrackId(it) }.filter { it.isNotEmpty() }.distinct()
-        if (ids.isEmpty()) return
-        val raw = businessPost(
-            SodaCollection.COLLECT_MEDIA_PATH,
-            SodaCollection.collectMediaBody(ids),
-            cookie,
-            requireSigner = true,
-        ).body
-        sodaWriteFailed(raw, "收藏")
-    }
 
-    suspend fun uncollectTracks(cookie: String, songs: List<Song>) {
-        val ids = songs.map { songTrackId(it) }.filter { it.isNotEmpty() }.distinct()
-        if (ids.isEmpty()) return
-        val raw = businessPost(
-            SodaCollection.UNCOLLECT_MEDIA_PATH,
-            SodaCollection.uncollectMediaBody(ids),
-            cookie,
-            requireSigner = true,
-        ).body
-        sodaWriteFailed(raw, "取消收藏")
-    }
 
     suspend fun collectPlaylists(cookie: String, playlistIds: List<String>) {
         val ids = SodaCollection.cleanIds(playlistIds)
@@ -2218,99 +2136,10 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         sodaWriteFailed(raw, "收藏歌单")
     }
 
-    suspend fun uncollectPlaylists(cookie: String, playlistIds: List<String>) {
-        val ids = SodaCollection.cleanIds(playlistIds)
-        if (ids.isEmpty() || cookie.isBlank()) return
-        val raw = businessPost(
-            SodaCollection.UNCOLLECT_PLAYLIST_PATH,
-            SodaCollection.idsBody("playlist_ids", ids),
-            cookie,
-            requireSigner = true,
-        ).body
-        sodaWriteFailed(raw, "取消收藏歌单")
-    }
 
-    suspend fun collectAlbums(cookie: String, albumIds: List<String>) {
-        val ids = SodaCollection.cleanIds(albumIds)
-        if (ids.isEmpty() || cookie.isBlank()) return
-        val raw = businessPost(
-            SodaCollection.COLLECT_ALBUM_PATH,
-            SodaCollection.idsBody("album_ids", ids),
-            cookie,
-            requireSigner = true,
-        ).body
-        sodaWriteFailed(raw, "收藏专辑")
-    }
 
-    suspend fun uncollectAlbums(cookie: String, albumIds: List<String>) {
-        val ids = SodaCollection.cleanIds(albumIds)
-        if (ids.isEmpty() || cookie.isBlank()) return
-        val raw = businessPost(
-            SodaCollection.UNCOLLECT_ALBUM_PATH,
-            SodaCollection.idsBody("album_ids", ids),
-            cookie,
-            requireSigner = true,
-        ).body
-        sodaWriteFailed(raw, "取消收藏专辑")
-    }
 
-    suspend fun collectArtists(cookie: String, artistIds: List<String>) {
-        val ids = SodaCollection.cleanIds(artistIds)
-        if (ids.isEmpty() || cookie.isBlank()) return
-        val raw = businessPost(
-            SodaCollection.COLLECT_ARTIST_PATH,
-            SodaCollection.idsBody("artist_ids", ids),
-            cookie,
-            requireSigner = true,
-        ).body
-        sodaWriteFailed(raw, "收藏艺人")
-    }
 
-    suspend fun uncollectArtists(cookie: String, artistIds: List<String>) {
-        val ids = SodaCollection.cleanIds(artistIds)
-        if (ids.isEmpty() || cookie.isBlank()) return
-        val raw = businessPost(
-            SodaCollection.UNCOLLECT_ARTIST_PATH,
-            SodaCollection.idsBody("artist_ids", ids),
-            cookie,
-            requireSigner = true,
-        ).body
-        sodaWriteFailed(raw, "取消收藏艺人")
-    }
-
-    /**
-     * 我收藏的内容（单曲 / 歌单 / 专辑 / 艺人）。空收藏时服务端**不返回**
-     * `mixed_collections` 字段，只回 `status_info`——按空列表算，不当失败。
-     */
-    internal suspend fun collectedItems(
-        cookie: String,
-        cursor: String = "",
-        count: Int = SodaCollection.DEFAULT_COUNT,
-        itemTypes: List<String> = listOf(SodaCollection.ITEM_ALBUM, SodaCollection.ITEM_PLAYLIST),
-    ): List<SodaCollectedItem> {
-        if (cookie.isBlank()) return emptyList()
-        val suffix = itemTypes.map { "item_types=${queryEscape(it.trim())}" }
-            .filter { it.isNotBlank() }
-            .joinToString("&")
-        val raw = pcGet(
-            SodaCollection.COLLECTED_MIXED_PATH,
-            listOf("cursor" to cursor.trim(), "count" to SodaCollection.clampCount(count).toString()),
-            cookie,
-            rawSuffix = suffix,
-        )
-        return SodaCollectedParser.parse(SodaJson.parse(raw))
-    }
-
-    /** 我收藏的艺人（独立接口，每项 `is_collected=true`）。 */
-    internal suspend fun collectedArtists(cookie: String, cursor: String = "", count: Int = 20): List<SodaCollectedItem> {
-        if (cookie.isBlank()) return emptyList()
-        val raw = pcGet(
-            SodaCollection.ARTIST_COLLECTION_PATH,
-            listOf("cursor" to cursor.trim(), "count" to SodaCollection.clampCount(count).toString()),
-            cookie,
-        )
-        return SodaCollectedParser.parseArtists(SodaJson.parse(raw))
-    }
 
     /** 写操作回包校验：非 0 的 status_code 一律当失败，把服务端文案带出去。 */
     private fun sodaWriteFailed(raw: String, action: String) {
@@ -2365,106 +2194,12 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
 
     // ---------------- 最近播放 / 播放统计（对齐 libresoda playback.rs） ----------------
 
-    /** 读「最近播放」；服务端字段随版本变动，这里按曲目 id + 标题解。 */
-    suspend fun recentlyPlayed(cookie: String, cursor: String = "", count: Int = 20): List<Song> {
-        if (cookie.isBlank()) return emptyList()
-        val raw = pcGet(
-            SODA_RECENTLY_PLAYED_PATH,
-            listOf(
-                "cursor" to cursor.trim(),
-                "count" to SodaArtistApi.clampCount(count).toString(),
-                "media_type" to "track",
-                "scene" to "",
-            ),
-            cookie,
-        )
-        val root = SodaJson.parse(raw) ?: return emptyList()
-        val entries = SodaArtistApi.firstArray(root, "media_list", "recently_played_media", "items")
-        return entries.mapNotNull { entry ->
-            val track = jsonObj(entry, "track") ?: entry
-            decodeSodaJson<SodaTrack>(track.toString(), "soda recently played json parse error")
-                .takeIf { it.id.isNotEmpty() }
-                ?.let { buildSongFromTrack(it) }
-        }
-    }
 
-    /** 从「最近播放」里删一条。 */
-    suspend fun deleteRecentlyPlayed(cookie: String, trackIds: List<String>) {
-        val ids = SodaCollection.cleanIds(trackIds)
-        if (ids.isEmpty() || cookie.isBlank()) return
-        businessPost(
-            "$SODA_RECENTLY_PLAYED_PATH/delete",
-            SodaCollection.mediaOnlyBody(ids),
-            cookie,
-            requireSigner = true,
-        )
-    }
-
-    /** 播放统计：带 `media_id` 才回 stats，只带 status 的是空查询。 */
-    suspend fun mediaStats(cookie: String, trackId: String): String {
-        if (cookie.isBlank() || trackId.isBlank()) return ""
-        return pcGet(SODA_MEDIA_STATS_PATH, listOf("media_id" to trackId, "media_type" to "track"), cookie)
-    }
 
     /**
      * 播放前的业务校验（对齐 libresoda `report.rs::check_media`）：回包带版权状态
      * （`media_status[].status`）和风控结果（`risk_result`）。拿不到就返回空串。
      */
-    suspend fun checkMedia(
-        cookie: String,
-        trackId: String,
-        durationSeconds: Int = 0,
-        sceneName: String = "player",
-        queueType: String = "feed",
-    ): String {
-        if (cookie.isBlank() || trackId.isBlank()) return ""
-        val body = buildJsonObject {
-            putJsonArray("media_list") {
-                add(buildJsonObject {
-                    put("type", "track")
-                    put("id", trackId.trim())
-                    putJsonObject("attr") { put("duration", durationSeconds.coerceAtLeast(0)) }
-                })
-            }
-            putJsonObject("limited_free_param_map") {}
-            put("scene", 1)
-            put("queue_type", queueType.trim())
-            put("scene_name", sceneName.trim())
-        }.toString()
-        return businessPost(SODA_MCHECK_PATH, body, cookie).body
-    }
-
-    /** 已购 / 收藏的数字专辑（对齐 libresoda `collection.rs::digital_albums`）。 */
-    suspend fun digitalAlbums(cookie: String, cursor: String = "", count: Int = 20): String {
-        if (cookie.isBlank()) return ""
-        return pcGet(
-            SodaCollection.DIGITAL_ALBUMS_PATH,
-            listOf("cursor" to cursor.trim(), "count" to SodaCollection.clampCount(count).toString()),
-            cookie,
-        )
-    }
-
-    /** 指定用户的收藏混合列表；传自己的 user_id 就是「我收藏的」。 */
-    internal suspend fun userMixedCollections(
-        cookie: String,
-        userId: String,
-        cursor: String = "",
-        count: Int = 20,
-        itemTypes: List<String> = listOf(SodaCollection.ITEM_ALBUM, SodaCollection.ITEM_PLAYLIST),
-    ): List<SodaCollectedItem> {
-        val uid = userId.trim()
-        if (cookie.isBlank() || uid.isEmpty()) return emptyList()
-        val suffix = itemTypes.map { "item_types=${queryEscape(it.trim())}" }
-            .filter { it.isNotBlank() }
-            .joinToString("&")
-        val raw = pcGet(
-            SodaCollection.USER_MIXED_PATH,
-            listOf("user_id" to uid, "cursor" to cursor.trim(), "count" to SodaCollection.clampCount(count).toString()),
-            cookie,
-            rawSuffix = suffix,
-        )
-        return SodaCollectedParser.parse(SodaJson.parse(raw))
-    }
 
     /**
      * 专辑详情优先走 `GET /luna/pc/albums/{id}`：JSON 直出，还带艺人 id。
@@ -2593,14 +2328,6 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         return album to songs
     }
 
-    /** 「音乐墙」：总听歌时长 / 本周听歌时长。 */
-    suspend fun musicWall(cookie: String): Pair<Long, Long> {
-        if (cookie.isBlank()) return 0L to 0L
-        val raw = businessPost(SODA_MUSIC_WALL_PATH, "{\"ab_param\":\"\",\"recent_rankings_version\":\"\",\"schema_extra\":\"\"}", cookie).body
-        val root = SodaJson.parse(raw) ?: return 0L to 0L
-        val node = jsonObj(root, "listen_duration") ?: root
-        return jsonLong(node, "total_duration").orZero() to jsonLong(node, "week_duration").orZero()
-    }
 
     // ---------------- 搜索联想 / 热搜词（对齐 libresoda search.rs） ----------------
 
@@ -2643,7 +2370,6 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         }
     }
 
-    private fun Long?.orZero(): Long = this ?: 0L
 
     private fun pcTrackV2Url(creds: SodaAppCredentials): String {
         val params = pcAppParams()
@@ -4457,12 +4183,6 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         const val FEED_MODE_API = "https://api.qishui.com/luna/pc/feed/mode"
         const val FEED_SONG_TAB_API = "https://api.qishui.com/luna/pc/feed/song-tab"
 
-        /** 最近播放的读 / 删（libresoda `playback.rs`）。 */
-        const val SODA_RECENTLY_PLAYED_PATH = "/luna/pc/me/recently-played-media"
-        /** 播放统计 / 上报，参数透传。 */
-        const val SODA_MEDIA_STATS_PATH = "/luna/pc/media-stats"
-        /** 「音乐墙」：总听歌时长 / 本周听歌时长。 */
-        const val SODA_MUSIC_WALL_PATH = "/luna/me/music_wall"
         /** 搜索联想词。 */
         const val SODA_SUG_PATH = "/luna/pc/sug"
         /** 热搜词，路径后面还要拼类型（`default` 是客户端默认档）。 */
@@ -4473,8 +4193,6 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         const val SODA_MY_PLAYLISTS_PATH = "/luna/pc/me/playlist"
         /** PC 专辑详情：JSON 直出，比抓分享页 HTML 稳。 */
         const val SODA_PC_ALBUM_PATH = "/luna/pc/albums"
-        /** 播放前的业务校验：版权状态 + 风控结果。 */
-        const val SODA_MCHECK_PATH = "/luna/pc/mcheck"
         const val HOT_SONG_TOP_LIST_ID = "7036274230471712007"
         const val DEFAULT_HOT_SONG_LIMIT = 100
         const val MAX_HOT_SONG_LIMIT = 200

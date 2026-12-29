@@ -13,7 +13,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.github.mytv.music.ForegroundActivity
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -222,13 +221,6 @@ internal object SodaQrSigner : SodaQrGateway {
                 .use { it.readBytes().toString(Charsets.UTF_8) }
             webView.loadDataWithBaseURL(PAGE_ORIGIN, html, "text/html", "utf-8", null)
         }
-
-        /**
-         * security_host.html 以 api.qishui.com 为源加载相对脚本（react/sdk-glue），
-         * sdk-glue 又会从字节的 CDN 拉 bdms.js：全部改由本地资产应答，确定性最高。
-         */
-        private fun interceptAsset(url: String): WebResourceResponse? =
-            interceptSecurityAsset(webView, url)
 
         suspend fun beginSession(msToken: String) {
             withTimeout(PAGE_LOAD_TIMEOUT_MS) {

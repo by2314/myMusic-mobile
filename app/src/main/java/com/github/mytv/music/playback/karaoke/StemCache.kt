@@ -113,9 +113,6 @@ object StemCache {
         deleteBase(base(context, mediaId, DIRECT))
     }
 
-    fun deleteDirect(context: Context, mediaId: String) {
-        deleteBase(base(context, mediaId, DIRECT))
-    }
 
     private fun deleteBase(base: File) {
         accFile(base).delete()

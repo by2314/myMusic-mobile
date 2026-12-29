@@ -19,7 +19,6 @@ enum class PlaybackMode { Auto, Priority, Pinned }
 @Serializable
 enum class MatchStrictness { Strict, Balanced }
 
-enum class SearchScope { Aggregated, SingleProvider }
 
 enum class SearchStatus { Idle, Loading, Partial, Complete, Empty, Failed }
 

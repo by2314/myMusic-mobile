@@ -85,8 +85,6 @@ class NeteaseCloudUploader internal constructor(
     suspend fun precheck(items: List<CloudUploadCandidate>): UploadPrecheck =
         UploadPrecheck.plan(items, api.quota(), config.maxFileSize)
 
-    /** 这个文件有没有可以接着用的断点。 */
-    fun hasCheckpoint(localId: String): Boolean = checkpoints.containsKey(localId)
 
     /** 用户删掉排队项时丢掉断点。 */
     fun discard(localId: String) {

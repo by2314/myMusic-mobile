@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import com.github.mytv.music.data.NomandBackdropPrefs
 import com.github.mytv.music.data.NomandEffect
 import com.github.mytv.music.ui.components.ConnectedToggleGroup
-import com.github.mytv.music.ui.components.LocalAppWindow
 import java.util.Locale
 import kotlin.math.roundToInt
 

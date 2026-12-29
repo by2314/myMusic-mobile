@@ -204,7 +204,6 @@ private val FailedStatuses = setOf(ProviderStatus.Timeout, ProviderStatus.Error,
 private val SearchKinds = listOf(SearchKind.Song, SearchKind.Playlist, SearchKind.Album, SearchKind.Artist, SearchKind.MyPlaylists)
 private val UrlPattern = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 private val TwoPaneLeft = 320.dp
-private val TvLeft = 300.dp
 
 /**
  * 搜索页共用的稳定依赖。每个字段单独用 State 暴露：输入、结果和播放行各自只订阅自己的字段，
@@ -2292,7 +2291,6 @@ private fun SourcePill(ctx: SearchCtx, source: CollectionSource, focusRequester:
  * 单独一栏（手机点歌二维码），自成一栏而不是盖在中间栏上，「清除」「调整」照旧贴在中间栏右缘。
  */
 
-private val TvSidePanelWidth = 232.dp
 
 
 

@@ -57,7 +57,6 @@ import com.github.mytv.music.playback.karaoke.KaraokeState
 import com.github.mytv.music.playback.karaoke.KaraokePrefs
 import com.github.mytv.music.playback.karaoke.SourceState
 import com.github.mytv.music.ui.ConfirmDialog
-import com.github.mytv.music.ui.charts.TvDefaultFocus
 import com.github.mytv.music.ui.components.AdaptiveSheet
 import com.github.mytv.music.ui.components.ConnectedToggleGroup
 import com.github.mytv.music.ui.components.ListRow

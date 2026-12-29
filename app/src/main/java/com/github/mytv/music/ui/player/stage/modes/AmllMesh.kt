@@ -56,7 +56,6 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.stage.LyricStageContext
 import com.github.mytv.music.ui.player.stage.StageRandom
 import com.github.mytv.music.ui.player.stage.stableHash

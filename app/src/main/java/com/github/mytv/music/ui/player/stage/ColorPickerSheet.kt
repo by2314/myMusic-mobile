@@ -72,7 +72,6 @@ import com.materialkolor.ktx.toHct
 import com.github.mytv.music.data.RECENT_COLORS_LIMIT
 import com.github.mytv.music.ui.components.AdaptiveSheet
 import com.github.mytv.music.ui.components.FoldSide
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.LocalSheetClose
 import com.github.mytv.music.ui.library.TvDefaultFocus
 import kotlin.math.min

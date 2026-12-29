@@ -451,7 +451,6 @@ const val LOCAL_TRACK_PROVIDER = "local"
 internal fun isWebUrl(value: String): Boolean =
     value.startsWith("https://", ignoreCase = true) || value.startsWith("http://", ignoreCase = true)
 
-fun SyncTrack.toSongStub(): Song = toSong()
 
 fun playlistSignature(playlist: SyncPlaylist?): String {
     if (playlist == null) return "null"

@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -41,7 +39,6 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.github.mytv.music.playback.karaoke.AccompanimentSource
 import com.github.mytv.music.playback.karaoke.DuetPart
 import com.github.mytv.music.playback.karaoke.Karaoke
 import com.github.mytv.music.playback.karaoke.KaraokePrefs
@@ -49,7 +46,6 @@ import com.github.mytv.music.playback.karaoke.MicEngine
 import com.github.mytv.music.playback.karaoke.OutputRoute
 import com.github.mytv.music.playback.karaoke.ReverbPreset
 import com.github.mytv.music.playback.karaoke.ScoreLevel
-import com.github.mytv.music.ui.charts.TvDefaultFocus
 import com.github.mytv.music.ui.components.AdaptiveSheet
 import com.github.mytv.music.ui.components.ConnectedToggleGroup
 import com.github.mytv.music.ui.components.ListRow
@@ -207,13 +203,6 @@ internal fun TuneSheet(
     }
 }
 
-/** 正在用的伴奏来源，和伴唱面板里三行的名字一样。 */
-private fun sourceName(active: AccompanimentSource?): String = when (active) {
-    AccompanimentSource.Instrumental -> "平台伴奏版"
-    AccompanimentSource.Stem -> "本机分离"
-    AccompanimentSource.Live -> "实时消人声"
-    null -> "无"
-}
 
 /** 耳返：行尾是实测延迟和开关；开不了时整行变淡，点了说原因。 */
 @Composable

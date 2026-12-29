@@ -9,7 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +59,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -101,8 +99,6 @@ import com.github.mytv.music.ui.player.share.writeShareCache
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 电视上结算页停这么久自动唱下一首。 */
-private const val AUTO_NEXT_SECONDS = 8
 
 /**
  * 结算页：九瓣曲奇等级、总分、音准 / 节奏 / 完整三项、唱得最好的一句和每句柱状图；再唱一次、唱下一首、保存录音 / 试听。

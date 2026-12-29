@@ -25,7 +25,6 @@ import com.github.mytv.music.data.cloud.firstLong
 import com.github.mytv.music.data.cloud.firstStr
 import com.github.mytv.music.data.cloud.has
 import com.github.mytv.music.data.cloud.int
-import com.github.mytv.music.data.cloud.long
 import com.github.mytv.music.data.cloud.obj
 import com.github.mytv.music.data.cloud.primitive
 import com.github.mytv.music.data.cloud.str
@@ -142,7 +141,6 @@ data class QqCloudItem(
 
     companion object {
         const val MATCHED = 1
-        const val ORIGINAL = 2
         const val COVER_PREFIX = "https://y.gtimg.cn/music/photo_new/T002R300x300M000"
     }
 }

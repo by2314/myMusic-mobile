@@ -81,8 +81,6 @@ import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.github.mytv.music.CrashReport
 import com.github.mytv.music.CrashReporter

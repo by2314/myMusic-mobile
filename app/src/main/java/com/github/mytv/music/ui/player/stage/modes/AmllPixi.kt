@@ -60,7 +60,6 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.github.mytv.music.ui.player.FrameGate
 import com.github.mytv.music.ui.player.TV_FRAME_INTERVAL_NS
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.stage.LyricStageContext
 import com.github.mytv.music.ui.player.stage.StageRandom
 import com.github.mytv.music.ui.player.stage.stableHash
@@ -229,7 +228,6 @@ internal fun amllPixiBulge(x: Double, y: Double, cx: Double, cy: Double, radius:
 internal class AmllPixiRenderer(private val bulgeFlip: Boolean) {
     /** 旧的在前；最后一个是当前这组（原版的 curContainer），其余是在淡出的（lastContainer）。 */
     private val groups = ArrayList<AmllPixiGroup>()
-    private val sprites = Array(SPRITES) { AmllPixiSprite() }
     private val placed = ArrayList<Array<AmllPixiSprite>>()
     private val warp = DoubleArray(2)
 

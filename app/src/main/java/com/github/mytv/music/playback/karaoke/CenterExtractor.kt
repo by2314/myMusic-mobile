@@ -2,8 +2,6 @@ package com.github.mytv.music.playback.karaoke
 
 import com.github.mytv.music.playback.RhythmNative
 import kotlin.math.PI
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -91,25 +89,11 @@ internal class CenterExtractor(val n: Int, rate: Int) {
 
     companion object {
         const val LOW_HZ = 200.0
-        const val DETECT_LOW_HZ = 120.0
-        const val DETECT_HIGH_HZ = 8000.0
-        const val EDGE_BINS = 4
 
         /** 掩码的时间平滑：上一帧占的比例。 */
         const val ALPHA_MEMORY = 0.3f
 
         fun frameSize(rate: Int): Int = if (rate > 64_000) 4096 else 2048
 
-        /** 一个频点的中置比例 α = 0.5 − 0.5·√(|L − R|² / |L + R|²)，夹在 0..0.5；L + R 几乎为零时取 0。 */
-        fun centerWeight(lr: Float, li: Float, rr: Float, ri: Float): Float {
-            val sr = lr + rr
-            val si = li + ri
-            val dr = lr - rr
-            val di = li - ri
-            val sum = sr * sr + si * si
-            if (sum <= 1e-20f) return 0f
-            val ratio = (dr * dr + di * di) / sum
-            return (0.5f - 0.5f * sqrt(ratio)).coerceIn(0f, 0.5f)
-        }
     }
 }

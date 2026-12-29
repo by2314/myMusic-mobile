@@ -1,7 +1,6 @@
 package com.github.mytv.music.data.cloud
 
 import androidx.media3.datasource.DataSource
-import com.github.mytv.music.data.native.PlayableStream
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileInputStream
@@ -78,8 +77,6 @@ data class CloudRef(
     val cloudProvider: CloudProvider? get() = CloudProvider.of(provider)
     val isReady: Boolean get() = status == CloudRefStatus.READY
 
-    /** [uploadedAt] 的毫秒值；格式不对时为 0。`local_tracks.remoteUpdatedAt` 用它。 */
-    fun uploadedAtMillis(): Long = runCatching { Instant.parse(uploadedAt).toEpochMilli() }.getOrDefault(0L)
 
     companion object {
         fun timestamp(millis: Long): String = if (millis > 0) Instant.ofEpochMilli(millis).toString() else ""
@@ -186,7 +183,6 @@ data class CloudStream(
     val via: String = "",
     val contentLength: Long = -1,
 ) {
-    fun toPlayableStream(): PlayableStream = PlayableStream(url, ext, bitrate, level, preview, extra)
 }
 
 /**

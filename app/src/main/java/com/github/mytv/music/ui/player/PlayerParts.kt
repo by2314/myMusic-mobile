@@ -74,7 +74,6 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -104,7 +103,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.mytv.music.ui.LyricLine
 import com.github.mytv.music.ui.ParsedLyrics
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.distinctKeys
 import com.github.mytv.music.ui.theme.BlurMode
 import com.github.mytv.music.ui.theme.LocalAppearance

@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.platform.LocalContext
 import com.github.mytv.music.ui.player.FrameGate
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.stage.LyricStageContext
 import com.github.mytv.music.ui.player.stage.StageRandom
 import com.github.mytv.music.ui.player.stage.stableHash

@@ -49,11 +49,6 @@ internal class AmllGlide(position: Double = 0.0, private var seconds: Double = A
     /** 到位：没有在走的段，也没有排队的目标。 */
     fun arrived(): Boolean = segments == 0 && !queued
 
-    /** 换时长和曲线（下一段起生效，已经在走的段照旧）。 */
-    fun setCurve(seconds: Double, easing: Easing) {
-        this.seconds = seconds
-        this.easing = easing
-    }
 
     /** 直接放到 [value]，清掉在走的段和排队的目标。 */
     fun setPosition(value: Double) {

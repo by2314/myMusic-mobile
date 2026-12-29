@@ -77,7 +77,6 @@ import com.github.mytv.music.playback.CrossfadeStatus
 import com.github.mytv.music.playback.CrossfadeTransition
 import com.github.mytv.music.playback.NowPlayingShape
 import com.github.mytv.music.ui.CoverBox
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.rememberSettlingOffsetState
 import com.github.mytv.music.ui.components.sharedNowPlayingCover
 import com.github.mytv.music.ui.theme.LocalAppearance

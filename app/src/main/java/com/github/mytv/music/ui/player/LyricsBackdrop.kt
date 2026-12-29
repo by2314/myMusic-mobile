@@ -66,7 +66,6 @@ import com.github.mytv.music.playback.PlaybackClock
 import com.github.mytv.music.playback.RhythmAnalyzer
 import com.github.mytv.music.playback.RhythmFrame
 import com.github.mytv.music.playback.RhythmTimeline
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.theme.LocalAppearance
 import com.github.mytv.music.ui.theme.LocalSeedColor
 import com.github.mytv.music.ui.theme.coverColorCacheKey
@@ -666,7 +665,6 @@ private class ScrimBlend(initial: BackdropScrim) {
 private const val COVER_SCALE = 1.7f
 private const val COVER_DOWNSCALE = 8f
 private const val FIELD_DOWNSCALE = 2
-private const val TV_FIELD_DOWNSCALE = 4
 private const val UNIT = 256f
 private const val SCRIM_MIDDLE_AT = 0.46f
 private const val SCRIM_FOOTER_SPAN = 0.4f

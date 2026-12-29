@@ -8,9 +8,6 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.format.DateFormat
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,18 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -41,35 +27,6 @@ import java.util.Calendar
  * 整分钟刷新一次，不按秒轮询；改时间、改时区、切换 12/24 小时制时立即刷新。
  * [overImages]：压在封面上（海报墙的顶栏）时加一层柔和的投影，和原型的 text-shadow 一样。
  */
-@Composable
-fun AmbientClock(modifier: Modifier = Modifier, overImages: Boolean = false) {
-    val context = LocalContext.current
-    val now by rememberMinuteClock()
-    val use24Hour = remember(context, now) { DateFormat.is24HourFormat(context) }
-    val calendar = remember(now) { Calendar.getInstance().apply { timeInMillis = now } }
-    val hour = calendar.get(Calendar.HOUR_OF_DAY)
-    val minute = calendar.get(Calendar.MINUTE)
-    val typography = MaterialTheme.typography.displaySmall
-    val density = LocalDensity.current
-    val style = remember(typography, overImages, density) {
-        typography.copy(
-            fontSize = 34.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.Light,
-            letterSpacing = 0.02.em,
-            fontFeatureSettings = "tnum",
-            shadow = if (overImages) with(density) { Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 2.dp.toPx()), 12.dp.toPx()) } else null,
-        )
-    }
-    val description = clockDescription(hour, minute, use24Hour)
-    Text(
-        clockText(hour, minute, use24Hour),
-        modifier = modifier.semantics { contentDescription = description },
-        style = style,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-    )
-}
 
 /**
  * 当前时间（毫秒）：整分钟刷新一次，不按秒轮询；改时间、改时区、切换 12/24 小时制时立即刷新。

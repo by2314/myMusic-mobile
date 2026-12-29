@@ -193,16 +193,6 @@ class QQProvider : BaseNativeProvider(QQ_INFO) {
         }
     }
 
-    internal fun parseQQMusicSearchSongs(body: String): List<Song> {
-        val response = json.decodeFromString<QQMusicSearchResponse>(body)
-        return response.search.data.body.song.list.mapNotNull(::songOfMusicSearch)
-    }
-
-    internal fun parseQQMusicSearchAlbums(body: String): List<Playlist> {
-        val response = json.decodeFromString<QQMusicSearchResponse>(body)
-        return response.search.data.body.album.list.mapNotNull(::albumOfMusicSearch)
-    }
-
     override suspend fun parseSong(cookie: String, link: String): Song {
         var songMid = Regex("songDetail/(\\w+)").find(link)?.groupValues?.getOrNull(1).orEmpty()
         if (songMid.isBlank()) {

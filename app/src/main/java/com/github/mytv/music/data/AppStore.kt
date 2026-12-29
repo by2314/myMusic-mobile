@@ -450,8 +450,6 @@ class SettingsStore(
     private val startupTabKey = stringPreferencesKey("startup_tab")
     /** 导航栏里隐藏的顶层入口（TopTab.route），逗号分隔；空表示四个都显示。 */
     private val hiddenTabsKey = stringPreferencesKey("hidden_tabs")
-    /** 电视遥控器快捷指令，见 [RemoteShortcutCodec]。 */
-    private val remoteShortcutsKey = stringPreferencesKey("remote_shortcuts")
     private val playlistsModeKey = stringPreferencesKey("playlists_mode")
     private val libraryPlaylistSortKey = stringPreferencesKey("library_playlist_sort")
     private val libraryPlaylistReversedKey = booleanPreferencesKey("library_playlist_reversed")
@@ -608,7 +606,6 @@ class SettingsStore(
             playlistsSource = values[playlistsSourceKey] ?: "",
             startupTab = values[startupTabKey] ?: "",
             hiddenTabs = parseHiddenTabs(values[hiddenTabsKey]),
-            remoteShortcuts = RemoteShortcutCodec.parse(values[remoteShortcutsKey]),
             playlistsMode = values[playlistsModeKey] ?: "",
             libraryPlaylistSort = LibraryPlaylistSort.fromName(values[libraryPlaylistSortKey]),
             libraryPlaylistReversed = values[libraryPlaylistReversedKey] ?: false,
@@ -765,18 +762,6 @@ class SettingsStore(
             .distinct()
             .sorted()
             .joinToString(",")
-    }
-    /** 同键同方式后写覆盖先写的；不能绑定的键直接忽略。 */
-    suspend fun remoteShortcut(keyCode: Int, longPress: Boolean, action: RemoteShortcutAction) =
-        context.dataStore.edit { values ->
-            val current = RemoteShortcutCodec.parse(values[remoteShortcutsKey])
-            values[remoteShortcutsKey] = RemoteShortcutCodec.format(current + RemoteShortcut(keyCode, longPress, action))
-        }
-    suspend fun removeRemoteShortcut(keyCode: Int, longPress: Boolean) = context.dataStore.edit { values ->
-        val current = RemoteShortcutCodec.parse(values[remoteShortcutsKey])
-        values[remoteShortcutsKey] = RemoteShortcutCodec.format(
-            current.filterNot { it.keyCode == keyCode && it.longPress == longPress },
-        )
     }
     suspend fun playlistsMode(value: String) = context.dataStore.edit { it[playlistsModeKey] = value }
     suspend fun libraryPlaylistSort(value: LibraryPlaylistSort) =
@@ -1579,8 +1564,6 @@ data class AppSettings(
     val startupTab: String = "",
     /** 导航栏里隐藏的顶层入口（TopTab.route）；空表示四个都显示。 */
     val hiddenTabs: Set<String> = emptySet(),
-    /** 电视遥控器快捷指令，见 [RemoteShortcutCodec]。 */
-    val remoteShortcuts: List<RemoteShortcut> = emptyList(),
     /** 歌单页上次用的浏览方式（PlaylistMode 名字），空表示默认「推荐」。 */
     val playlistsMode: String = "",
     /** “我的”页自建歌单总览：排序、整体反序和每个歌单最近成功起播的时间。 */
@@ -1980,8 +1963,6 @@ interface PlayStatsDao {
     )
     suspend fun events(from: Long, to: Long): List<PlayEventEntity>
 
-    @Query("SELECT MIN(started_at) FROM play_events WHERE played_ms > 0")
-    suspend fun firstEventAt(): Long?
 
     @Query(
         "SELECT DISTINCT track_key FROM play_events " +
@@ -2186,8 +2167,6 @@ interface LibraryDao {
     suspend fun allEntriesOnce(): List<PlaylistEntryEntity>
     @Query("SELECT playlist_id, COUNT(*) AS total FROM playlist_entries GROUP BY playlist_id")
     fun entryCounts(): Flow<List<PlaylistEntryCount>>
-    @Query("SELECT COUNT(*) FROM playlist_entries")
-    suspend fun entryCount(): Int
     /** 哪些（没删的）歌单里有这几个 key 之一：播放页「加到歌单」按钮和面板的勾选态。 */
     @Query(
         "SELECT DISTINCT e.playlist_id FROM playlist_entries e JOIN playlists p ON p.id = e.playlist_id " +

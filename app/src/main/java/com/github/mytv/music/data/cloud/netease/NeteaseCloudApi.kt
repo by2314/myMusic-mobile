@@ -307,7 +307,6 @@ class NeteaseCloudApi(
         return null
     }
 
-    suspend fun unmatch(ref: CloudRef): NeteaseCloudItem? = matchConfirmed(ref, "0")
 
     // ---------------------------------------------------------------- 歌词
 

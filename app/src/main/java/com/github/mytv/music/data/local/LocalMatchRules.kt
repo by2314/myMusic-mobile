@@ -1,6 +1,5 @@
 package com.github.mytv.music.data.local
 
-import com.github.mytv.music.aggregate.MatchScore
 import com.github.mytv.music.data.Song
 import kotlin.math.abs
 
@@ -19,7 +18,6 @@ object LocalMatchRules {
     const val SAMPLE_START_MS = 30_000L
     const val SAMPLE_RETRY_START_MS = 60_000L
 
-    fun acceptTag(score: MatchScore): Boolean = !score.rejected && score.total >= TAG_ACCEPT
 
     /** 识曲结果里挑一首：时长对得上的优先；都对不上就要第一首，但置信度降下来。 */
     fun pickAudio(candidates: List<Song>, localDurationSec: Int): Pair<Song, Float>? {

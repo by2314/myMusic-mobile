@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,18 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Category
@@ -44,7 +36,6 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -66,16 +57,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.mytv.music.data.ListeningMode
 import com.github.mytv.music.data.Playlist
-import com.github.mytv.music.data.PlaylistCategory
 import com.github.mytv.music.data.ProviderInfo
 import com.github.mytv.music.ui.CollectionKind
 import com.github.mytv.music.ui.CoverBox
@@ -1095,161 +1082,5 @@ private fun FeaturePlaylist(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-// ---------------- 电视 ----------------
-
-
-
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.TvListeningGrid(playlists: PlaylistsUiState, actions: MusicActions) {
-    val modes = playlists.visibleListenModes
-    Column(Modifier.weight(1f).fillMaxHeight()) {
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${playlists.listenGroup.ifBlank { "全部" }} · ${modes.size} 个模式",
-                Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            if (playlists.listenLoading && modes.isNotEmpty()) LoadingIndicator(Modifier.size(40.dp))
-        }
-        Box(Modifier.weight(1f)) {
-            when {
-                modes.isEmpty() && playlists.listenLoading -> SkeletonCardGrid(3, rows = 2)
-                modes.isEmpty() && playlists.listenError.isNotBlank() -> DiscoverErrorState(
-                    title = "听歌模式没有加载出来",
-                    message = "${playlists.providerName}：${playlists.listenError}",
-                    onRetry = actions::refreshListeningModes,
-                )
-                modes.isEmpty() -> EmptyState(Icons.Filled.Headphones, "这个平台暂时没有听歌模式", "换一个来源看看。")
-                else -> LazyVerticalGrid(
-                    // 电视屏宽只有 960dp 左右，四列会把卡片压到放不下四字标题
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    itemsIndexed(
-                        modes,
-                        key = { _, mode -> "${mode.group}|${mode.id}" },
-                        contentType = { _, _ -> "listenMode" },
-                    ) { _, mode ->
-                        ListeningModeCard(
-                            mode = mode,
-                            active = playlists.listenActive.isNotBlank() && playlists.listenActive == mode.id,
-                            starting = playlists.listenStarting.isNotBlank() && playlists.listenStarting == mode.id,
-                            onClick = { actions.playListeningMode(mode) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.TvCategoryGrid(playlists: PlaylistsUiState, actions: MusicActions) {
-    val list = playlists.categoryPlaylists
-    Column(Modifier.weight(1f).fillMaxHeight()) {
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${playlists.selectedCategoryName.ifBlank { "全部歌单" }} · 第 ${playlists.categoryPage} 页",
-                Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            if (playlists.categoryLoading && list.isNotEmpty()) LoadingIndicator(Modifier.size(40.dp))
-        }
-        Box(Modifier.weight(1f)) {
-            when {
-                list.isEmpty() && (playlists.categoryLoading || !playlists.categoryOpen) -> SkeletonCardGrid(4, rows = 2)
-                list.isEmpty() && playlists.categoryError.isNotBlank() -> DiscoverErrorState(
-                    title = "这个分类没有加载出来",
-                    message = playlists.categoryError,
-                    onRetry = actions::retryCategory,
-                )
-                list.isEmpty() -> EmptyState(Icons.Filled.Category, "这个分类下还没有歌单", "换一个分类，或者回到上一页。")
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    itemsIndexed(
-                        list,
-                        key = { _, playlist -> playlist.id },
-                        contentType = { _, _ -> "playlist" },
-                    ) { _, playlist ->
-                        PlaylistCard(playlist, actions)
-                    }
-                    if (playlists.categoryError.isNotBlank()) {
-                        item(key = "pageError", contentType = "error", span = { GridItemSpan(maxLineSpan) }) {
-                            ErrorBlock("第 ${playlists.categoryPage} 页没有加载出来：${playlists.categoryError}", actions::retryCategory)
-                        }
-                    }
-                }
-            }
-        }
-        // 翻页放在网格外：换页、翻到空页再翻回来时它一直在，焦点不会跟着网格一起被移除
-        if (list.isNotEmpty() || playlists.categoryPage > 1 || playlists.categoryLoading) {
-            TvPager(playlists, actions, Modifier.padding(bottom = 32.dp))
-        }
-    }
-}
-
-/** 电视保留翻页：遥控器上无限滚动容易迷失位置，也不好回到开头。 */
-@Composable
-private fun TvPager(playlists: PlaylistsUiState, actions: MusicActions, modifier: Modifier = Modifier) {
-    val page = playlists.categoryPage
-    // 按钮始终可聚焦，不能翻时只变淡、点了不响应：焦点所在的按钮一旦被禁用，遥控器焦点就丢了
-    val canPrev = page > 1 && !playlists.categoryLoading
-    val canNext = playlists.categoryPlaylists.isNotEmpty() && !playlists.categoryLoading
-    Row(
-        modifier.fillMaxWidth().padding(vertical = 16.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FilledTonalButton(
-            onClick = { if (canPrev) actions.categoryPage(page - 1) },
-            modifier = Modifier.heightIn(min = 48.dp).alpha(if (canPrev) 1f else 0.38f),
-        ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null)
-            Text("上一页")
-        }
-        Text(
-            "第 $page 页",
-            Modifier.padding(horizontal = 24.dp),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-        FilledTonalButton(
-            onClick = { if (canNext) actions.categoryPage(page + 1) },
-            modifier = Modifier.heightIn(min = 48.dp).alpha(if (canNext) 1f else 0.38f),
-        ) {
-            Text("下一页")
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-        }
-    }
-}
-
-private sealed interface CategoryEntry {
-    val key: String
-
-    data object All : CategoryEntry {
-        override val key = "all"
-    }
-
-    data class Header(val group: String) : CategoryEntry {
-        override val key = "group:$group"
-    }
-
-    data class Item(val category: PlaylistCategory, val index: Int, val count: Int) : CategoryEntry {
-        override val key = "cat:${category.group}:${category.id}"
     }
 }

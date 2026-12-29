@@ -1,22 +1,17 @@
 package com.github.mytv.music.harness
 
 import android.os.Build
-import android.util.Base64
 import com.github.mytv.music.AppLog
 import com.github.mytv.music.CrashReportText
 import com.github.mytv.music.MyMusicApp
 import com.github.mytv.music.aggregate.CanonicalTrack
 import com.github.mytv.music.aggregate.TrackSource
 import com.github.mytv.music.aggregate.VersionKind
-import com.github.mytv.music.data.LyricMemoryEntry
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.local.forStorage
 import com.github.mytv.music.data.sync.PanelSettingsCatalog
 import com.github.mytv.music.data.sync.PanelSettingsEndpoint
-import com.github.mytv.music.data.sync.PanelSettingKind
-import com.github.mytv.music.data.sync.SyncUiState
 import com.github.mytv.music.playback.karaoke.KaraokePrefs
-import com.github.mytv.music.ui.AppNav
 import com.github.mytv.music.ui.MusicActions
 import com.github.mytv.music.ui.MusicViewModel
 import com.github.mytv.music.ui.song
@@ -25,7 +20,6 @@ import com.github.mytv.music.ui.settings.PanelSettingsWriter
 import com.github.mytv.music.ui.settings.panelSettingsCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -34,14 +28,11 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -480,8 +471,6 @@ object HarnessToolGateway {
         HarnessAgent.SETTINGS_STEWARD -> listOf(toolCatalog, toolCurrent, toolPropose, toolSleep, toolUndo)
     }
 
-    fun allowedFor(agent: HarnessAgent, autoRouting: Boolean, name: String): Boolean =
-        toolsFor(agent, autoRouting).any { it.name == name } || name == "agent.select" && autoRouting && agent == HarnessAgent.HARNESS
 
     // ---------- 执行 ----------
 

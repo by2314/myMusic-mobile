@@ -60,7 +60,6 @@ import com.github.mytv.music.data.update.formatReleaseDate
 import com.github.mytv.music.data.update.formatSize
 import com.github.mytv.music.ui.adaptive.DialogAvoidsFold
 import com.github.mytv.music.ui.components.LocalAppWindow
-import com.github.mytv.music.ui.components.requestFocusWithRetry
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 

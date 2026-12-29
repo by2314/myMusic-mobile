@@ -49,13 +49,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.github.mytv.music.data.LyricStagePrefs
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.playback.karaoke.PitchNote
 import com.github.mytv.music.ui.ParsedLyrics
-import com.github.mytv.music.ui.components.LocalAppWindow
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.stage.LyricStage
 import com.github.mytv.music.ui.player.stage.LyricVisualizer
 import com.github.mytv.music.ui.player.stage.StageInsets
@@ -492,6 +489,3 @@ internal fun ScoreBar(label: String, value: Int?) {
         )
     }
 }
-
-internal val KtvSizePhone = 27.sp
-internal val KtvSizePhoneLarge = 31.sp

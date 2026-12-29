@@ -11,7 +11,6 @@ import com.materialkolor.material3.dynamicColorScheme
 import com.github.mytv.music.data.AppSettings
 import com.github.mytv.music.ui.theme.BrandSeed
 import com.github.mytv.music.ui.theme.ColorSource
-import com.github.mytv.music.ui.theme.LayoutMode
 import com.github.mytv.music.ui.toAppearance
 import com.github.mytv.music.ui.theme.wallpaperSeed
 import androidx.glance.color.ColorProvider as DayNightColorProvider

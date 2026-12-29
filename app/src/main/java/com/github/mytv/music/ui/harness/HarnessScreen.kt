@@ -9,8 +9,6 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -103,7 +100,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.github.mytv.music.MyMusicApp
 import com.github.mytv.music.data.stats.formatListenDuration
 import com.github.mytv.music.harness.HarnessAgent
-import com.github.mytv.music.harness.HarnessAttachmentMeta
 import com.github.mytv.music.harness.HarnessAudioRecorder
 import com.github.mytv.music.harness.HarnessChatMessage
 import com.github.mytv.music.harness.HarnessContext
@@ -131,7 +127,6 @@ import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.LocalOverlayPadding
 import com.github.mytv.music.ui.components.PageScaffold
 import com.github.mytv.music.ui.components.ToneIcon
-import com.github.mytv.music.ui.components.requestFocusWithRetry
 import com.github.mytv.music.ui.InfoNote
 import com.github.mytv.music.ui.adaptive.FoldRow
 import com.github.mytv.music.ui.relativeTime
@@ -140,11 +135,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull

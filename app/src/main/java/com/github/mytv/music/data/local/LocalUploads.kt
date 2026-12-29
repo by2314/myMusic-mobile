@@ -218,7 +218,6 @@ class LocalUploads(
         }
     }
 
-    fun queueOf(provider: CloudProvider): CloudUploadQueue? = queues[provider]
 
     /** 有没有该跑的：没暂停的队列里有排队项或正在传的。 */
     fun hasRunnable(): Boolean = queues.values.any { runnable(it.state.value) }

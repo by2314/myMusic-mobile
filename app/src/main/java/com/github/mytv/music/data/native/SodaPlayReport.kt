@@ -3,7 +3,6 @@ package com.github.mytv.music.data.native
 import com.github.mytv.music.data.playreport.BasePlayReporter
 import com.github.mytv.music.data.playreport.PlayEndReason
 import com.github.mytv.music.data.playreport.PlayReportHub
-import com.github.mytv.music.data.playreport.PlayedMedia
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject

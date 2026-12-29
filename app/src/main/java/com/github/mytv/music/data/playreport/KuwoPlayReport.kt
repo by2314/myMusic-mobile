@@ -1,7 +1,6 @@
 package com.github.mytv.music.data.playreport
 
 import android.util.Base64
-import com.github.mytv.music.data.native.NativeCrypto
 import com.github.mytv.music.data.native.NativeHttp
 
 /**

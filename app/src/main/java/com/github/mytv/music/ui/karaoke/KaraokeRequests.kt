@@ -15,12 +15,6 @@ internal object KaraokeRequests {
     }
     private val sung = ArrayDeque<Song>()
 
-    /** 记下点歌人：一首规范曲目的各个源都记，最后进队列的是哪个源都认得。 */
-    @Synchronized
-    fun noteOrder(keys: Collection<String>, name: String) {
-        if (name.isBlank()) return
-        keys.forEach { names[it] = name }
-    }
 
     @Synchronized
     fun by(key: String): String = names[key].orEmpty()

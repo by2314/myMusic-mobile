@@ -66,12 +66,10 @@ import androidx.compose.ui.unit.dp
 import com.github.mytv.music.MyMusicApp
 import com.github.mytv.music.data.NomandBackdropPrefs
 import com.github.mytv.music.data.StageBackdropStyle
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.materialkolor.hct.Hct
 import com.materialkolor.ktx.toColor
 import com.materialkolor.ktx.toHct
 import com.github.mytv.music.ui.player.RhythmFeed
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.backdropSample
 import com.github.mytv.music.ui.player.cachedBackdropSample
 import com.github.mytv.music.ui.player.coverBlobColors

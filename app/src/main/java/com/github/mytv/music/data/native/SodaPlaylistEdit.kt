@@ -2,7 +2,6 @@ package com.github.mytv.music.data.native
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -14,31 +13,18 @@ import kotlinx.serialization.json.put
  * | 能力 | 接口 | 请求体 |
  * | --- | --- | --- |
  * | 创建 | `POST /luna/pc/me/playlist` | `{name, is_private, media?}` |
- * | 改信息 | `POST /luna/pc/me/playlist/update` | `{playlist_id, name?, description?, is_private?, cover_uri?}` |
- * | 删除 | `POST /luna/pc/me/playlist/delete` | `{playlist_ids}` |
  * | 加歌 | `POST /luna/pc/me/playlist/media/append` | `{playlist_id, media[{id,type}]}` |
  * | 删歌 | `POST /luna/pc/me/playlist/media/delete` | `{playlist_id, media[{id,type}]}` |
  * | 排序 | `POST /luna/me/playlist/media/sort` | `{playlist_id, media[{id,type}]}` |
- * | 敏感词 | `GET /luna/me/playlist/wordcheck` | 查询参数 `content` + `type` |
- * | 导入 | `POST /luna/me/playlist/import` | `{url}` |
- * | 导入进度 | `POST /luna/me/playlist/import_task_info` | `{task_ids}` |
  */
 internal object SodaPlaylistEdit {
     const val CREATE_PATH = "/luna/pc/me/playlist"
-    const val UPDATE_PATH = "/luna/pc/me/playlist/update"
-    const val DELETE_PATH = "/luna/pc/me/playlist/delete"
     const val APPEND_MEDIA_PATH = "/luna/pc/me/playlist/media/append"
     const val DELETE_MEDIA_PATH = "/luna/pc/me/playlist/media/delete"
 
     /** 排序只有非 PC 路径：PC 路径会 404，客户端 IDL `SortPlaylistMedia` 里也只登记了这一条。 */
     const val SORT_MEDIA_PATH = "/luna/me/playlist/media/sort"
-    const val WORD_CHECK_PATH = "/luna/me/playlist/wordcheck"
-    const val IMPORT_PATH = "/luna/me/playlist/import"
-    const val IMPORT_TASKS_PATH = "/luna/me/playlist/import_task_info"
 
-    /** 官方 `SensitiveWordCheckType`。 */
-    const val WORD_CHECK_NAME = "name"
-    const val WORD_CHECK_DESC = "desc"
 
     /**
      * 歌单名的字符数上限：官方 PC 客户端两个输入框都是 `max-length=30`，服务端硬线也在 30
@@ -68,7 +54,6 @@ internal object SodaPlaylistEdit {
         }
     }
 
-    fun mediaArrayCount(ids: List<String>): Int = ids.count { it.trim().isNotEmpty() }
 
     /** 建歌单：歌曲用 `media` 传（官方 `CreatePlaylistDialog.vue` 就是这么发的），不用 `track_ids`。 */
     fun createBody(name: String, isPrivate: Boolean, trackIds: List<String>): String =
@@ -79,27 +64,7 @@ internal object SodaPlaylistEdit {
             if (media.isNotEmpty()) put("media", media)
         }.toString()
 
-    /** 改名 / 改描述 / 改可见性；只传要改的字段。 */
-    fun updateBody(
-        playlistId: String,
-        name: String? = null,
-        description: String? = null,
-        isPrivate: Boolean? = null,
-    ): String = buildJsonObject {
-        put("playlist_id", playlistId.trim())
-        name?.let { put("name", it.trim()) }
-        description?.let { put("description", it.trim()) }
-        isPrivate?.let { put("is_private", it) }
-    }.toString()
 
-    fun deleteBody(playlistIds: List<String>): String = buildJsonObject {
-        put("playlist_ids", buildJsonArray {
-            playlistIds.forEach { raw ->
-                val id = raw.trim()
-                if (id.isNotEmpty()) add(JsonPrimitive(id))
-            }
-        })
-    }.toString()
 
     /** 加歌 / 删歌 / 排序共用：`{playlist_id, media:[{id,type}]}`，排序时 media 按目标顺序。 */
     fun mediaBody(playlistId: String, trackIds: List<String>): String = buildJsonObject {
@@ -107,18 +72,6 @@ internal object SodaPlaylistEdit {
         put("media", mediaArray(trackIds))
     }.toString()
 
-    fun importBody(url: String): String = buildJsonObject {
-        put("url", url.trim())
-    }.toString()
-
-    fun importTasksBody(taskIds: List<String>): String = buildJsonObject {
-        put("task_ids", buildJsonArray {
-            taskIds.forEach { raw ->
-                val id = raw.trim()
-                if (id.isNotEmpty()) add(JsonPrimitive(id))
-            }
-        })
-    }.toString()
 
     /**
      * 写操作回包是否成功。**成功回包不一定带 `status_code`**：`CreatePlaylist` /
@@ -158,15 +111,4 @@ internal object SodaPlaylistEdit {
         return candidates.firstOrNull { it.isNotEmpty() }.orEmpty()
     }
 
-    /**
-     * 敏感词检查：`true` = 命中。回包形如 `{status_code, is_passed}`，所以命中 = `!is_passed`。
-     * 非 0 的 `status_code` 是接口错误，不当成「命中」——调用方要能区分这两件事。
-     */
-    fun sensitiveWordHit(root: JsonObject?): Boolean? {
-        if (root == null) return null
-        val code = jsonInt(root, "status_code")
-        if (code != null && code != 0) return null
-        val passed = jsonBool(root, "is_passed") ?: jsonBool(root, "data", "is_passed")
-        return passed?.let { !it }
-    }
 }

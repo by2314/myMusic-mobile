@@ -107,9 +107,6 @@ class CloudUploadQueue(
         return added
     }
 
-    fun enqueueAll(items: List<Pair<CloudUploadSource, CloudUploadMeta>>) {
-        items.forEach { (source, meta) -> enqueue(source, meta) }
-    }
 
     /** 取消一项：正在传就立刻断开（断点保留），记成失败（可重试）。 */
     fun cancel(localId: String) {
@@ -228,12 +225,6 @@ class CloudUploadQueue(
         }
     }
 
-    /** 清掉已完成的项（成功的和失败的），留下还在排队的。 */
-    fun clearFinished() {
-        synchronized(lock) {
-            _state.update { state -> state.copy(items = state.items.filterNot { it.stage.terminal }) }
-        }
-    }
 
     /**
      * 同时只有一个 worker。退出的决定和 [workerRunning] 复位在同一把锁里做：

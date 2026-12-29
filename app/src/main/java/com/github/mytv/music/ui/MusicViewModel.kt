@@ -45,7 +45,6 @@ import com.github.mytv.music.aggregate.Attempt
 import com.github.mytv.music.aggregate.Availability
 import com.github.mytv.music.aggregate.MatchMethod
 import com.github.mytv.music.aggregate.AggregationSettings
-import com.github.mytv.music.aggregate.CanonicalCollection
 import com.github.mytv.music.aggregate.CanonicalTrack
 import com.github.mytv.music.aggregate.CollectionMatcher
 import com.github.mytv.music.aggregate.MatchJob
@@ -58,7 +57,6 @@ import com.github.mytv.music.aggregate.PlaybackMode
 import com.github.mytv.music.aggregate.ProviderSearchState
 import com.github.mytv.music.aggregate.ProviderStatus
 import com.github.mytv.music.aggregate.Resolution
-import com.github.mytv.music.aggregate.SearchScope
 import com.github.mytv.music.aggregate.SearchStatus
 import com.github.mytv.music.aggregate.SearchUpdate
 import com.github.mytv.music.aggregate.SourcePolicy
@@ -110,8 +108,6 @@ import com.github.mytv.music.data.LyricsBackgroundMode
 import com.github.mytv.music.data.NotificationLyricsMode
 import com.github.mytv.music.data.PlaybackIslandMode
 import com.github.mytv.music.data.RhythmIntensity
-import com.github.mytv.music.data.RemoteShortcut
-import com.github.mytv.music.data.RemoteShortcutAction
 import com.github.mytv.music.data.TabletopTop
 import com.github.mytv.music.data.ListeningMode
 import com.github.mytv.music.data.MiniPlayerTarget
@@ -312,7 +308,6 @@ import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.time.LocalDate
 import java.time.ZoneId
 
 /** 设置里存的是枚举名字；旧数据或空值都回到默认的「推荐」。 */
@@ -362,8 +357,6 @@ data class MusicUiState(
     val startupTab: String = "",
     /** 导航栏里隐藏的顶层入口（TopTab.route）。 */
     val hiddenTabs: Set<String> = emptySet(),
-    /** 电视遥控器快捷指令。 */
-    val remoteShortcuts: List<RemoteShortcut> = emptyList(),
     /** 歌单页上次用的浏览方式；还没读到设置时是默认的「推荐」。 */
     val playlistsMode: PlaylistMode = PlaylistMode.Recommend,
     /** 听歌模式页上次选的分组，空表示「全部」。 */
@@ -582,11 +575,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     internal val floatingLyricsCommandMutex = Mutex()
     val settingsReady: StateFlow<Boolean> = _settingsReady.asStateFlow()
 
-    /** 电视遥控器快捷指令的最新一份；MainActivity 拦遥控器按键时同步读取。 */
-    val remoteShortcuts: StateFlow<List<RemoteShortcut>> = settingsState
-        .map { it.remoteShortcuts }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private var controller: MediaController? = null
     /**
      * 音质偏好快照：设置加载完成后填入，之后只由 [setAudioQuality] 更新。
@@ -855,16 +843,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val neteaseMatcher by lazy { NativeProviders.get("netease") as? NetEaseProvider }
     private val kugouMatcher by lazy { NativeProviders.get("kugou") as? KugouProvider }
 
-    private val volumeNormalizationObserver = viewModelScope.launch {
-        combine(settingsState, base) { settings, ui ->
-            settings.volumeNormalization to ui.current
-        }.distinctUntilChanged().collect { (enabled, song) ->
-            VolumeNormalizationState.update(
-                enabled = enabled,
-                gainDb = if (enabled) VolumeNormalization.gainDb(song) else 0f,
-                key = song?.key,
-                fallback = enabled && !VolumeNormalization.hasMetadata(song),
-            )
+    init {
+        viewModelScope.launch {
+            combine(settingsState, base) { settings, ui ->
+                settings.volumeNormalization to ui.current
+            }.distinctUntilChanged().collect { (enabled, song) ->
+                VolumeNormalizationState.update(
+                    enabled = enabled,
+                    gainDb = if (enabled) VolumeNormalization.gainDb(song) else 0f,
+                    key = song?.key,
+                    fallback = enabled && !VolumeNormalization.hasMetadata(song),
+                )
+            }
         }
     }
 
@@ -944,7 +934,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             playlistsSource = settings.playlistsSource,
             startupTab = settings.startupTab,
             hiddenTabs = settings.hiddenTabs,
-            remoteShortcuts = settings.remoteShortcuts,
             playlistsMode = settings.playlistsMode.toPlaylistMode(),
             listenGroup = settings.listenGroup.ifBlank { "全部" },
             theme = settings.theme,
@@ -9995,7 +9984,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setLibraryPlaylistSort(value: LibraryPlaylistSort) = viewModelScope.launch { app.settings.libraryPlaylistSort(value) }
     fun toggleLibraryPlaylistReverse() = viewModelScope.launch { app.settings.toggleLibraryPlaylistReversed() }
     fun setMiniPlayerTarget(value: MiniPlayerTarget) = viewModelScope.launch { app.settings.miniPlayerTarget(value) }
-    fun setShowBottomNav(value: Boolean) = viewModelScope.launch { app.settings.showBottomNav(value) }
 
     fun setPlaybackMode(mode: PlaybackMode) = viewModelScope.launch {
         app.settings.saveAggregation(settingsState.value.aggregation.copy(playbackMode = mode))
@@ -10038,26 +10026,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setRemoteShortcut(keyCode: Int, longPress: Boolean, action: RemoteShortcutAction) =
-        viewModelScope.launch { app.settings.remoteShortcut(keyCode, longPress, action) }
-
-    fun removeRemoteShortcut(keyCode: Int, longPress: Boolean) =
-        viewModelScope.launch { app.settings.removeRemoteShortcut(keyCode, longPress) }
-
-    /** 电视布局下才让遥控器快捷指令接管按键。 */
-    fun remoteShortcutKeysEnabled(): Boolean = false
-
-    /** 遥控器快捷指令触发的动作；「退出应用」由 Activity 自己 finish，不经过这里。 */
-    fun runRemoteShortcut(action: RemoteShortcutAction) {
-        when (action) {
-            RemoteShortcutAction.PlayPause -> transport("play")
-            RemoteShortcutAction.OpenPlayer ->
-                if (base.value.current == null) message("队列还是空的，先挑一首歌播放") else openPlayer(true)
-            RemoteShortcutAction.PosterWall ->
-                if (base.value.queue.isEmpty()) message("队列还是空的，先挑一首歌播放") else openPosterWall()
-            RemoteShortcutAction.Exit -> Unit
-        }
-    }
 
     /**
      * 音乐源开关。关掉的平台从启用列表和优先列表里一起消失：聚合搜索、来源条、换源都不再用它，
@@ -10844,13 +10812,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncProviderLabel(id: String): String = when (id) {
-        "gist" -> "GitHub Gist"
-        "gitee" -> "Gitee 代码片段"
-        "webdav" -> "WebDAV"
-        else -> id
-    }
-
     // ---------- update ----------
 
     /**
@@ -10864,11 +10825,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdates() {
-        viewModelScope.launch {
-            app.update.check(manual = true)
-        }
-    }
 
     /** 收起下载失败的提示，应用不再被它占着；下次复查发现同一版本会重新下载。 */
     fun dismissUpdate() = app.update.dismissUpdate()
@@ -10968,7 +10924,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // ---------- misc ----------
 
     fun retryCharts() = refreshCharts()
-    fun retryPlaylists() = refreshPlaylists()
 
     fun onAppForeground() {
         app.sync.syncIfStaleOnForeground()

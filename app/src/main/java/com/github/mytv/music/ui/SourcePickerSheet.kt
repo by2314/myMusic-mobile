@@ -29,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,14 +56,12 @@ import com.github.mytv.music.aggregate.availabilityOf
 import com.github.mytv.music.data.lx.LxPlatform
 import com.github.mytv.music.data.lx.LxSources
 import com.github.mytv.music.ui.components.AdaptiveSheet
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.ProviderIcon
 import com.github.mytv.music.ui.components.SegmentGap
 import com.github.mytv.music.ui.components.SongRow
 import com.github.mytv.music.ui.components.StatusGlyph
 import com.github.mytv.music.ui.components.SwitchRow
 import com.github.mytv.music.ui.components.segmentShape
-import com.github.mytv.music.ui.components.requestFocusWithRetry
 
 /**
  * 换源：选择这首歌从哪个平台播放。手机是底部面板，平板是侧边面板，电视是右侧面板（AdaptiveSheet）。

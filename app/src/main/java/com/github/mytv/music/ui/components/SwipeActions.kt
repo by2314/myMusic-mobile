@@ -208,9 +208,6 @@ class SwipeCoordinator {
         if (open === token) open = null
     }
 
-    fun closeAll() {
-        open = null
-    }
 
     /** 挂在 NavHost 和面板里的列表外面：手指一滚就收起。 */
     val scrollConnection: NestedScrollConnection = object : NestedScrollConnection {

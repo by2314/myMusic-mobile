@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.github.mytv.music.ui.player.FrameGate
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.stage.LyricStageContext
 import com.github.mytv.music.ui.player.stage.StageRandom
 import com.github.mytv.music.ui.player.stage.stableHash

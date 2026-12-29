@@ -20,9 +20,6 @@ object BackgroundFocus {
     /** true 时不申请音频焦点，别的应用抢焦点也不会把我们暂停。 */
     val relaxed: StateFlow<Boolean> = state.asStateFlow()
 
-    fun relax() {
-        state.value = true
-    }
 
     fun restore() {
         state.value = false

@@ -357,9 +357,6 @@ class MusicActions(private val model: MusicViewModel) {
     fun setSuperLyricEnabled(value: Boolean) = model.setSuperLyricEnabled(value)
     fun setRhythmIntensity(value: com.github.mytv.music.data.RhythmIntensity) = model.setRhythmIntensity(value)
     fun setCoverShape(value: com.github.mytv.music.data.CoverShapeChoice) = model.setCoverShape(value)
-    fun setRemoteShortcut(keyCode: Int, longPress: Boolean, action: com.github.mytv.music.data.RemoteShortcutAction) =
-        model.setRemoteShortcut(keyCode, longPress, action)
-    fun removeRemoteShortcut(keyCode: Int, longPress: Boolean) = model.removeRemoteShortcut(keyCode, longPress)
     fun setTabHidden(route: String, hidden: Boolean) = model.setTabHidden(route, hidden)
     fun setTabletopTop(value: com.github.mytv.music.data.TabletopTop) = model.setTabletopTop(value)
     fun setKeepScreenOn(value: Boolean) = model.setKeepScreenOn(value)
@@ -478,7 +475,6 @@ class MusicActions(private val model: MusicViewModel) {
     val transfer: kotlinx.coroutines.flow.StateFlow<TransferUi> get() = model.transfer
     val importDone: kotlinx.coroutines.flow.StateFlow<Int> get() = model.importDone
 
-    fun checkUpdates() = model.checkForUpdates()
     suspend fun checkUpdatesNow(): com.github.mytv.music.data.update.UpdateUiState = model.checkForUpdatesNow()
     fun downloadUpdate() = model.downloadUpdate()
     fun installUpdate() = model.installUpdate()

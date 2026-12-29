@@ -86,7 +86,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.github.mytv.music.ui.player.TvFrameGate
 import com.github.mytv.music.ui.player.share.LocalLyricPickProbe
 import com.github.mytv.music.ui.player.share.lyricPickTarget
 import com.github.mytv.music.ui.player.share.pickShareAction

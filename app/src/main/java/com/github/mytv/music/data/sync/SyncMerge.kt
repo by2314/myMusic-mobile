@@ -112,9 +112,6 @@ object SyncMerge {
         return content.copy(playlists = withKnownLinks(playlists, local.playlists), favorites = favorites)
     }
 
-    /** 从同步文件回到本机音源：删掉的墓碑不传，脚本正文原样带回去。 */
-    fun activeLxSources(sources: List<SyncLxSource>): List<SyncLxSource> =
-        sources.filter { it.deletedAt == null && it.id.isNotBlank() }
 
     /**
      * 选中的是 v2 文件里的那一版时，它不知道绑定状态（[SyncPlaylist.linkKnown] = false）：
