@@ -126,8 +126,6 @@ internal fun floatingLyricsRefreshDelay(content: FloatingLyricsContent?, snapsho
     return minOf(untilWord, untilLine).coerceIn(16L, 500L)
 }
 
-internal fun floatingLyricsServiceAllowed(television: Boolean, enabled: Boolean, hasPermission: Boolean): Boolean =
-    !television && enabled && hasPermission
 
 /** 权限失效时立即清除共享挂窗状态；调用方只需同步关闭持久开关并停止服务。 */
 internal suspend fun stopFloatingLyricsForRevokedPermission(

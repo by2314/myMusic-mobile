@@ -1,4 +1,4 @@
-use jni::objects::{JClass, JDoubleArray, JFloatArray};
+use jni::objects::{JClass, JFloatArray};
 use jni::sys::{jboolean, jfloat, jint, jlong, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::collections::VecDeque;
@@ -292,7 +292,6 @@ struct RhythmEngine {
     kick_onset: OnsetDetector,
     mid_flux: BandFlux,
     smooth_energy: f32,
-    last_raw_energy: f32,
 }
 
 impl RhythmEngine {
@@ -315,7 +314,6 @@ impl RhythmEngine {
             kick_onset: OnsetDetector::new(KICK_REFRACTORY_MS),
             mid_flux: BandFlux::new(),
             smooth_energy: 0.0,
-            last_raw_energy: 0.0,
         }
     }
 
@@ -327,7 +325,6 @@ impl RhythmEngine {
         self.kick_onset.reset();
         self.mid_flux.reset();
         self.smooth_energy = 0.0;
-        self.last_raw_energy = 0.0;
         self.chroma = [0.0; 12];
     }
 
@@ -391,7 +388,6 @@ impl RhythmEngine {
         let raw_bass = avg(0, bass_end);
         let raw_mid = avg(bass_end, mid_end);
         let raw_treble = avg(mid_end, treble_end);
-        self.last_raw_energy = (raw_bass * 1.4 + raw_mid + raw_treble * 0.6) / 3.0;
 
         let bass = self.bass_agc.push(raw_bass);
         let mid = self.mid_agc.push(raw_mid);
@@ -422,7 +418,6 @@ impl RhythmEngine {
             }
         }
         out[10] = if peak > 0.0 { peak_idx as f32 * sample_rate_hz as f32 / (bins * 2) as f32 } else { 0.0 };
-        out[11] = self.last_raw_energy;
 
         for i in 0..BAND_COUNT {
             let f = i as f32 / (BAND_COUNT - 1) as f32;
@@ -489,26 +484,6 @@ pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_a
     let mut result = [0.0f32; 60];
     engine.analyze(&input, sample_rate_hz as i32, dt_ms as f32, &mut result);
     if env.set_float_array_region(&out, 0, &result).is_err() {
-        return JNI_FALSE;
-    }
-    JNI_TRUE
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_chroma(
-    env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    out: JDoubleArray,
-) -> jboolean {
-    let engine = match (handle as *mut RhythmEngine).as_mut() {
-        Some(e) => e,
-        None => return JNI_FALSE,
-    };
-    if env.get_array_length(&out).unwrap_or(0) < 12 {
-        return JNI_FALSE;
-    }
-    if env.set_double_array_region(&out, 0, &engine.chroma).is_err() {
         return JNI_FALSE;
     }
     JNI_TRUE

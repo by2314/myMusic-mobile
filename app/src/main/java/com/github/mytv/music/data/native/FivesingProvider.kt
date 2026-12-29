@@ -82,15 +82,7 @@ internal fun fivesingPlayableStream(info: FivesingAudioInfo): PlayableStream = P
     level = info.quality.id,
 )
 
-internal fun fivesingAudioMeetsQuality(info: FivesingAudioInfo, requested: AudioQuality): Boolean =
-    FIVESING_QUALITY_LADDER.atLeast(info.quality, requested)
 
-internal fun fivesingAudioInfoBetter(candidate: FivesingAudioInfo, current: FivesingAudioInfo): Boolean {
-    val candidateRank = FIVESING_QUALITY_LADDER.indexOf(candidate.quality)
-    val currentRank = FIVESING_QUALITY_LADDER.indexOf(current.quality)
-    if (candidateRank != currentRank) return candidateRank < currentRank
-    return candidate.bitrate > current.bitrate
-}
 
 private val FIVESING_INFO = ProviderInfo(
     id = "fivesing",

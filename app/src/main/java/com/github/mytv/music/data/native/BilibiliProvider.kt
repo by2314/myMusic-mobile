@@ -1449,14 +1449,6 @@ private data class BilibiliPolymerArchive(
 )
 
 @Serializable
-private data class BilibiliSeasonInfo(
-    val id: Long = 0,
-    val title: String = "",
-    val cover: String = "",
-    val intro: String = "",
-)
-
-@Serializable
 private data class BilibiliSeasonPage(
     val total: Int = 0,
 )

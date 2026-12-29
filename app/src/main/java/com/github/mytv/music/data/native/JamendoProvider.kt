@@ -648,15 +648,7 @@ internal fun jamendoPlayableStream(info: JamendoAudioInfo): PlayableStream = Pla
     level = info.quality.id,
 )
 
-internal fun jamendoAudioMeetsQuality(info: JamendoAudioInfo, requested: AudioQuality): Boolean =
-    JAMENDO_QUALITY_LADDER.atLeast(info.quality, requested)
 
-internal fun jamendoAudioInfoBetter(candidate: JamendoAudioInfo, current: JamendoAudioInfo): Boolean {
-    val candidateRank = JAMENDO_QUALITY_LADDER.indexOf(candidate.quality)
-    val currentRank = JAMENDO_QUALITY_LADDER.indexOf(current.quality)
-    if (candidateRank != currentRank) return candidateRank < currentRank
-    return candidate.bitrate > current.bitrate
-}
 
 private fun jamendoQualityUrl(item: JamendoTrackItem, candidate: JamendoQualityCandidate): String {
     for (source in candidate.sources) {

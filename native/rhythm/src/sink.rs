@@ -4,6 +4,7 @@
 use jni::objects::{JByteArray, JByteBuffer, JClass, JFloatArray, JIntArray};
 use jni::sys::{jint, jlong};
 use jni::JNIEnv;
+use crate::pipeline::buffer_pos_limit;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice;
 
@@ -136,12 +137,6 @@ impl SinkDsp {
     pub fn window_scratch(&self) -> &[f32] {
         &self.window_scratch
     }
-}
-
-unsafe fn buffer_pos_limit(env: &mut JNIEnv, buf: &JByteBuffer) -> Option<(i32, i32)> {
-    let pos = env.call_method(buf, "position", "()I", &[]).ok()?.i().ok()?;
-    let limit = env.call_method(buf, "limit", "()I", &[]).ok()?.i().ok()?;
-    Some((pos, limit))
 }
 
 #[no_mangle]

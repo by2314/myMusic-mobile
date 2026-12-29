@@ -22,11 +22,9 @@ package com.github.mytv.music.ui.player.stage
 import android.content.Context
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -53,6 +51,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** 漫游的公共常量。 */
 internal object NomandDither {
@@ -99,7 +99,6 @@ internal fun bayerValue(cellX: Int, cellY: Int, size: Int): Int {
     return table[Math.floorMod(cellY, s) * s + Math.floorMod(cellX, s)]
 }
 
-internal fun bayer8(cellX: Int, cellY: Int): Int = bayerValue(cellX, cellY, 8)
 
 /**
  * 一格画出来的颜色：亮度 → Bayer 抖动 → 量化 → 前景/底色混合（非原色模式），再盖 35% 底色。

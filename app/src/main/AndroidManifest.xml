@@ -80,7 +80,6 @@
          应用主要持有的是布局、封面和一次性解析的 JSON，给大堆只是抬高上限，不影响空闲占用。 -->
     <application
         android:name=".MyMusicApp"
-        android:allowBackup="true"
         android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -90,7 +89,6 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyMusic"
-        android:enableOnBackInvokedCallback="true"
         tools:targetApi="33">
         <!-- 词幕（Lyricon）歌词提供端；逐字与翻译标签必须和实际推送能力一致。 -->
         <meta-data android:name="lyricon_module" android:value="true" />

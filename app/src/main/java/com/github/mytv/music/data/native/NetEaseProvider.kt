@@ -31,7 +31,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -1824,8 +1823,6 @@ internal fun neteasePlayableStream(stream: NetEaseProvider.NeteaseStream): Playa
     extra = stream.extra,
 )
 
-internal fun neteaseAudioMeetsQuality(stream: NetEaseProvider.NeteaseStream, requested: AudioQuality): Boolean =
-    NETEASE_QUALITY_LADDER.atLeast(neteaseActualQuality(stream.level, stream.ext, stream.bitrate), requested)
 
 internal fun neteaseStreamBetter(candidate: NetEaseProvider.NeteaseStream, current: NetEaseProvider.NeteaseStream): Boolean {
     val candidateQuality = neteaseActualQuality(candidate.level, candidate.ext, candidate.bitrate)

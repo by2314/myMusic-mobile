@@ -860,8 +860,6 @@ internal fun qianqianPlayableStream(info: QianqianAudioInfo, extra: Map<String, 
         extra = extra,
     )
 
-internal fun qianqianAudioMeetsQuality(info: QianqianAudioInfo, requested: AudioQuality): Boolean =
-    QIANQIAN_QUALITY_LADDER.atLeast(info.quality, requested)
 
 internal fun qianqianAudioInfoBetter(candidate: QianqianAudioInfo, current: QianqianAudioInfo): Boolean {
     val candidateRank = QIANQIAN_QUALITY_LADDER.indexOf(candidate.quality)

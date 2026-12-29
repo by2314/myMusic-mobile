@@ -31,11 +31,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,8 +59,9 @@ import com.github.mytv.music.data.AlbumSummary
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.ui.CoverBox
 import com.github.mytv.music.ui.charts.DiscoverCard
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.theme.LocalAppearance
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** 专辑卡片下面那行：年份 · 类型，没有就是曲目数。 */
 internal fun albumCardSubtitle(album: AlbumSummary): String {
@@ -298,10 +297,4 @@ internal fun albumArtists(album: AlbumSummary?, songs: List<Song>, fallback: Str
         ?: songs.firstOrNull()?.artist?.takeIf { it.isNotBlank() }
         ?: fallback
     return splitArtistNames(raw).take(3)
-}
-
-/** 头部的统计行之间的分隔点。 */
-@Composable
-internal fun Dot(color: Color) {
-    Box(Modifier.padding(horizontal = 8.dp).size(3.dp).background(color, CircleShape))
 }

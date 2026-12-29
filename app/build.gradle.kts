@@ -33,7 +33,6 @@ android {
     buildToolsVersion = libs.versions.buildTools.get()
 
     defaultConfig {
-        applicationId = "com.mytv.mymusic"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         // CI 传入 github.run_number，偏移 100 避免覆盖安装旧库已发的 v1.2.6(versionCode=6) 时降级。
@@ -146,7 +145,6 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     // 固定 alpha25：传递依赖可能把 material3 拉到要求 minSdk 24 的版本
     implementation(libs.androidx.compose.material3) { version { strictly(libs.versions.material3Expressive.get()) } }
-    implementation(libs.androidx.compose.window.size)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.markdown.renderer.m3)
     implementation(libs.material.kolor)
@@ -193,5 +191,4 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    debugImplementation(libs.androidx.compose.ui.tooling.preview)
 }

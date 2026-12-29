@@ -11,8 +11,7 @@ import java.security.SecureRandom
 internal data class LanPanelStarted(val url: String, val expiresAt: Long)
 
 /**
- * 电视上「手机扫码打开的局域网网页」的公共底座：同步配置（[SyncSetupServer]）、传歌单文件和
- * 手机辅助输入（TvInputPanelServer）共用。
+ * 电视上「手机扫码打开的局域网网页」的公共底座：传歌单文件等局域网面板共用。
  *
  * - 只认 `/s/<令牌>/` 下的路径，令牌 128 位随机、只在二维码里；
  * - 结尾少一个斜线时 301 回规范地址：手机浏览器和扫码器常把 `/` 吃掉，而页面里的 CSS、JS 和

@@ -8,10 +8,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,12 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +54,6 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
@@ -92,13 +85,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -114,7 +105,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.mytv.music.data.DOWNLOAD_DONE
@@ -128,7 +118,6 @@ import com.github.mytv.music.ui.KugouWelfareUi
 import com.github.mytv.music.ui.SodaWelfareUi
 import com.github.mytv.music.data.ProviderInfo
 import com.github.mytv.music.data.SavedSong
-import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.stats.StatsBrief
 import com.github.mytv.music.data.stats.formatListenDuration
 import com.github.mytv.music.data.sync.SyncStatus
@@ -145,7 +134,6 @@ import com.github.mytv.music.ui.adaptive.DialogAvoidsFold
 import com.github.mytv.music.ui.adaptive.FoldRow
 import com.github.mytv.music.ui.adaptive.LocalFoldPane
 import com.github.mytv.music.ui.adaptive.bottom
-import com.github.mytv.music.ui.components.AdaptiveSheet
 import com.github.mytv.music.ui.components.IconTone
 import com.github.mytv.music.ui.components.ListRow
 import com.github.mytv.music.ui.components.LocalAppSnackbar
@@ -160,19 +148,19 @@ import com.github.mytv.music.ui.components.Skeleton
 import com.github.mytv.music.ui.components.SkeletonRows
 import com.github.mytv.music.ui.formatBytes
 import com.github.mytv.music.ui.relativeTime
-import com.github.mytv.music.ui.song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import com.github.mytv.music.ui.local.LocalMusicEntryRow
 import com.github.mytv.music.ui.local.rememberCloudEntryShort
 import com.github.mytv.music.ui.local.rememberCloudEntrySummary
-import com.github.mytv.music.ui.local.rememberLocalEntrySummary
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** “我的”页面的跳转。设置入口只在手机上出现（平板和电视在导航栏底部）。 */
 class LibraryNav(
@@ -788,375 +776,10 @@ private fun TabletLibrary(
 
 // ---------------- 电视：磁贴行 + 自建歌单行 + 最近播放行 ----------------
 
-@Composable
-private fun TvLibrary(
-    state: MusicUiState,
-    history: List<SavedSong>,
-    playlists: LibraryPlaylists,
-    covers: Map<String, List<String>>,
-    sync: SyncUiState,
-    stats: LibraryStats,
-    listen: ListenTaskState,
-    soda: SodaWelfareUi,
-    kugou: KugouWelfareUi,
-    sodaLoggedIn: Boolean,
-    kugouLoggedIn: Boolean,
-    actions: MusicActions,
-    nav: LibraryNav,
-    menu: NewMenu,
-    statsBrief: StatsBrief = StatsBrief(),
-    harnessConnected: Boolean = false,
-) {
-    val karaokeTakes = TakeStore.takes.collectAsState().value.size
-    val window = LocalAppWindow.current
-    val first = remember { FocusRequester() }
-    var newOpen by remember { mutableStateOf(false) }
-    val conflictIds = sync.conflicts.map { it.playlistId }.toSet()
-    // 最近播放的 payload 解码放在页面层：惰性项被回收再进入时不会重做
-    val recent by produceState(initialValue = emptyList<Song>(), history) {
-        value = withContext(Dispatchers.IO) { history.take(24).map { it.song() } }
-    }
-    TvDefaultFocus(first)
-    PageScaffold(
-        title = "我的",
-        subtitle = syncHeadline(sync),
-        actions = { SyncCloudButton(sync, nav.openSync) },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            state = playlists.listState,
-            contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            item(key = "tiles", contentType = "bento") {
-                // 磁贴加起来比屏宽：不横向滚动的话 Row 把后面几块压成一条缝，方向键也走不过去。
-                // 横向滚动后焦点移到哪块，哪块自己滚进来。
-                // 喜欢、最近播放、下载、本地音乐在前：宽 220 + 170 + 170 + 190，加间距和左边距 48 正好一屏（960dp 的电视去掉导航 872dp）；
-                // 已登录平台的会员往右走才看得到，颜色也压低一级
-                Row(
-                    Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = window.gutter, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    TvTile(
-                        modifier = Modifier.width(220.dp).focusRequester(first),
-                        container = MaterialTheme.colorScheme.primaryContainer,
-                        content = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = nav.openFavorites,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            HeartBadge(48.dp)
-                            // 大数字和“首喜欢的歌”分开读会变成“0，首喜欢的歌”
-                            Column(Modifier.clearAndSetSemantics { contentDescription = "喜欢的歌，${stats.favorites} 首" }) {
-                                Text(stats.favorites.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
-                                Text("首喜欢的歌", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                    TvTile(
-                        modifier = Modifier.width(170.dp),
-                        container = MaterialTheme.colorScheme.tertiaryContainer,
-                        content = MaterialTheme.colorScheme.onTertiaryContainer,
-                        onClick = nav.openHistory,
-                    ) {
-                        Text("最近播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(stats.historyLabel, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    TvTile(
-                        modifier = Modifier.width(170.dp),
-                        container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        content = MaterialTheme.colorScheme.onSurface,
-                        onClick = nav.openCloudMusic,
-                    ) {
-                        Text("云端音乐", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(rememberCloudEntrySummary(), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-                    }
-                    TvTile(
-                        modifier = Modifier.width(170.dp),
-                        container = MaterialTheme.colorScheme.secondaryContainer,
-                        content = MaterialTheme.colorScheme.onSecondaryContainer,
-                        onClick = nav.openDownloads,
-                    ) {
-                        Text("下载", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(stats.downloadLabel, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    TvTile(
-                        modifier = Modifier.width(190.dp),
-                        container = MaterialTheme.colorScheme.primaryContainer,
-                        content = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = nav.openStats,
-                    ) {
-                        Text("听歌统计", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (statsBrief.weekMs > 0) "本周 ${formatListenDuration(statsBrief.weekMs)}" else "看看听了什么",
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                        )
-                    }
-                    TvTile(
-                        modifier = Modifier.width(190.dp),
-                        container = MaterialTheme.colorScheme.secondaryContainer,
-                        content = MaterialTheme.colorScheme.onSecondaryContainer,
-                        onClick = nav.openLocalMusic,
-                    ) {
-                        Text("本地音乐", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(rememberLocalEntrySummary(), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-                    }
-                    TvTile(
-                        modifier = Modifier.width(190.dp),
-                        container = MaterialTheme.colorScheme.tertiaryContainer,
-                        content = MaterialTheme.colorScheme.onTertiaryContainer,
-                        onClick = nav.openHarness,
-                    ) {
-                        Text("myHarness", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (harnessConnected) "已连接 · 问模型" else "接入模型",
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                        )
-                    }
-                    if (karaokeTakes > 0) {
-                        TvTile(
-                            modifier = Modifier.width(170.dp),
-                            container = MaterialTheme.colorScheme.secondaryContainer,
-                            content = MaterialTheme.colorScheme.onSecondaryContainer,
-                            onClick = nav.openKaraokeTakes,
-                        ) {
-                            Text("K 歌录音", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("$karaokeTakes 条", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    if (sodaLoggedIn) {
-                        TvTile(
-                            modifier = Modifier.width(220.dp),
-                            container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            content = MaterialTheme.colorScheme.onSurface,
-                            onClick = nav.openWelfare,
-                        ) {
-                            Text("汽水天天送会员", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(welfareHeadline(soda, listen.todayMinutes), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    if (kugouLoggedIn) {
-                        TvTile(
-                            modifier = Modifier.width(240.dp),
-                            container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            content = MaterialTheme.colorScheme.onSurface,
-                            onClick = nav.openKugouWelfare,
-                        ) {
-                            Text("酷狗概念版领会员", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(kugouWelfareHeadline(kugou), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-            // 排序控制只影响下面的歌单；分组 tab 仍只负责筛选，默认焦点留在「喜欢」。
-            item(key = PlaylistSourcesKey, contentType = PlaylistSourcesKey) {
-                Column {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = window.gutter),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "歌单",
-                            Modifier.weight(1f).padding(bottom = 4.dp).semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        PlaylistSortControls(
-                            order = playlists.order,
-                            onSort = actions::setLibraryPlaylistSort,
-                            onReverse = actions::toggleLibraryPlaylistReverse,
-                        )
-                    }
-                    if (playlists.hasPlatformSources) {
-                        PlaylistSourceTabs(playlists, state.providers, Modifier.padding(horizontal = window.gutter))
-                    }
-                }
-            }
-            val sources = if (playlists.source == null) listOf("") + playlists.visible.keys.filter { it.isNotEmpty() }
-            else playlists.visible.keys
-            sources.forEach { providerId ->
-                val group = playlists.visible[providerId].orEmpty()
-                val name = playlistGroupName(providerId, state.providers)
-                item(key = "playlists:$providerId", contentType = "row") {
-                    // 有 tab 时数量写在 tab 上
-                    TvRow(if (playlists.hasPlatformSources) name else "$name · ${group.size} 个") {
-                        if (providerId == sources.firstOrNull()) {
-                            item(key = "new", contentType = "card") {
-                                TvNewCard(onClick = { newOpen = true })
-                            }
-                        }
-                        items(group, key = { it.id }, contentType = { "playlist" }) { playlist ->
-                            val conflict = playlist.id in conflictIds
-                            TvCard(
-                                title = playlist.name,
-                                onClick = { nav.openPlaylist(playlist.id) },
-                                art = { PlaylistMosaic(covers[playlist.id].orEmpty(), playlist.name, 150.dp, 20.dp) },
-                                // 没连接同步时页头已经写了「本机音乐库」，卡片下不再挂「仅本机」
-                                footer = if (sync.account != null || conflict) ({ PlaylistSyncTag(playlist, sync, conflict) }) else null,
-                            )
-                        }
-                    }
-                }
-            }
-            // 「最近播放」不是歌单，不跟着分组 tab 显示或隐藏
-            if (history.isNotEmpty()) {
-                item(key = "recent", contentType = "row") {
-                    TvRow("最近播放") {
-                        items(recent, key = { "recent:${it.key}" }, contentType = { "song" }) { song ->
-                            TvCard(
-                                title = song.title,
-                                subtitle = song.artist,
-                                playing = state.current?.key == song.key,
-                                onClick = { actions.play(song, recent) },
-                                art = { Cover(song.cover, song.title, 150.dp, corner = 20.dp) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (newOpen) {
-        val focus = remember { FocusRequester() }
-        TvDefaultFocus(focus)
-        AdaptiveSheet(onDismiss = { newOpen = false }, title = "新建", subtitle = "选择创建方式") {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
-                val context = LocalContext.current
-                // 有文件管理器（例如 MT 管理器）时「从文件导入」直接拉起它；另给一条扫码从手机传的路，
-                // 它的选择器打不开或一选就闪退时还能换这条
-                val canPickLocal = remember(context) {
-                    hasRealActivity(context, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"))
-                }
-                val rows = buildList {
-                    add(Triple(Icons.AutoMirrored.Filled.PlaylistAdd, "新建歌单", menu.onCreate))
-                    add(Triple(Icons.Filled.Link, "导入歌单链接", menu.onLink))
-                    add(Triple(Icons.Filled.FileOpen, "从文件导入", menu.onFile))
-                    menu.onPhoneFile?.takeIf { canPickLocal }?.let {
-                        add(Triple(Icons.Filled.PhoneAndroid, "用手机传文件", it))
-                    }
-                }
-                rows.forEachIndexed { index, (icon, label, action) ->
-                    ListRow(
-                        title = label,
-                        index = index,
-                        count = rows.size,
-                        onClick = { newOpen = false; action() },
-                        modifier = if (index == 0) Modifier.focusRequester(focus) else Modifier,
-                        icon = icon,
-                        showChevron = false,
-                    )
-                }
-                Text(
-                    "“从文件导入”认得本应用歌单、整库备份和洛雪 .lxmc；电视上的文件管理器打不开时，用“用手机传文件”扫码从手机上传。",
-                    Modifier.padding(start = 4.dp, top = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun TvTile(
-    modifier: Modifier,
-    container: Color,
-    content: Color,
-    onClick: () -> Unit,
-    body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(28.dp)
-    Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 140.dp),
-        shape = shape,
-        color = container,
-        contentColor = content,
-    ) {
-        Column(
-            Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            content = body,
-        )
-    }
-}
 
-@Composable
-private fun TvRow(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    val window = LocalAppWindow.current
-    Column {
-        Text(
-            title,
-            Modifier.padding(start = window.gutter, bottom = 4.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = window.gutter, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            content = content,
-        )
-    }
-}
 
-@Composable
-private fun TvNewCard(onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(Modifier.width(150.dp)) {
-        Surface(
-            onClick = onClick,
-            modifier = Modifier.size(150.dp),
-            shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.primary,
-        ) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Add, "新建", Modifier.size(48.dp)) }
-        }
-        Text("新建", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-    }
-}
 
-@Composable
-private fun TvCard(
-    title: String,
-    onClick: () -> Unit,
-    art: @Composable () -> Unit,
-    subtitle: String = "",
-    playing: Boolean = false,
-    footer: (@Composable () -> Unit)? = null,
-) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(Modifier.width(150.dp)) {
-        Box(
-            Modifier
-                .size(150.dp)
-                
-                .clip(shape)
-                // 标题在可点区域外面，读屏要靠这里读出是哪张卡片
-                .semantics {
-                    contentDescription = listOf(title, subtitle).filter { it.isNotBlank() }.joinToString("，")
-                    if (playing) stateDescription = "正在播放"
-                }
-                .clickable(onClick = onClick),
-        ) { art() }
-        Text(
-            title,
-            Modifier.padding(top = 10.dp),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (playing) FontWeight.Bold else FontWeight.SemiBold,
-            color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (subtitle.isNotBlank()) {
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        footer?.let { Box(Modifier.padding(top = 6.dp)) { it() } }
-    }
-}
 
 // ---------------- 磁贴 ----------------
 

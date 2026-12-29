@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -44,11 +43,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,7 +67,6 @@ import com.github.mytv.music.data.ProviderInfo
 import com.github.mytv.music.data.stats.ListeningStatsUi
 import com.github.mytv.music.data.stats.StatsArtist
 import com.github.mytv.music.data.stats.StatsData
-import com.github.mytv.music.data.stats.StatsDay
 import com.github.mytv.music.data.stats.StatsPeriod
 import com.github.mytv.music.data.stats.StatsSource
 import com.github.mytv.music.data.stats.StatsTrack
@@ -87,13 +83,14 @@ import com.github.mytv.music.ui.components.LocalAppSnackbar
 import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.PageScaffold
 import com.github.mytv.music.ui.components.SectionLabel
-import com.github.mytv.music.ui.library.TvDefaultFocus
 import com.github.mytv.music.ui.providerName
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @Composable
 fun StatsScreen(app: AppNav) {
@@ -313,73 +310,6 @@ private fun WideStats(
 
 // ---------------- 电视 ----------------
 
-@Composable
-private fun TvStats(
-    modifier: Modifier,
-    ui: ListeningStatsUi,
-    state: MusicUiState,
-    sort: TrackSort,
-    onSort: (TrackSort) -> Unit,
-    onPeriod: (StatsPeriod) -> Unit,
-    onExport: () -> Unit,
-    onRecap: () -> Unit,
-    onPlay: (StatsTrack) -> Unit,
-    onToggleRecording: () -> Unit,
-    onClear: () -> Unit,
-    onBack: () -> Unit,
-) {
-    val window = LocalAppWindow.current
-    val periodFocus = remember { FocusRequester() }
-    TvDefaultFocus(periodFocus)
-    PageScaffold(
-        title = "听歌统计",
-        subtitle = "只统计这台设备 · 不联网",
-        onBack = onBack,
-        actions = { ExportButton(onExport) },
-    ) { padding ->
-        val data = ui.data
-        Row(
-            modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
-        ) {
-            Column(
-                Modifier
-                    .weight(1.15f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = window.gutter, bottom = padding.calculateBottomPadding() + 24.dp),
-            ) {
-                StatsPeriodChips(ui.period, onPeriod, Modifier.padding(top = 8.dp), large = true, focus = periodFocus)
-                if (ui.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
-                if (data == null || !data.hasData) {
-                    EmptyState(Icons.Filled.Insights, emptyTitle(ui), "播放几首歌后，这里会出现今天、本周和今年的统计。", focusAction = false)
-                } else {
-                    StatsHero(data, Modifier.padding(top = 14.dp), large = true)
-                    StatsChartSection(data, Modifier.padding(top = 22.dp), large = true)
-                    if (data.period != StatsPeriod.Today) StatsHoursSection(data, Modifier.padding(top = 22.dp), large = true)
-                    StatsFooter(state.listeningStatsEnabled, onToggleRecording, onClear, Modifier.padding(top = 22.dp))
-                }
-            }
-            Column(
-                Modifier
-                    .weight(.85f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(end = window.gutter, bottom = padding.calculateBottomPadding() + 24.dp),
-            ) {
-                if (data != null && data.hasData) {
-                    StatsTopTracks(data, sort, onSort, onPlay, Modifier.padding(top = 8.dp), large = true)
-                    StatsArtists(data, Modifier.padding(top = 22.dp), large = true)
-                    if (data.period == StatsPeriod.Year) {
-                        StatsHeatmapSection(data, Modifier.padding(top = 22.dp), large = true)
-                    }
-                    StatsPlatforms(data, state.providers, Modifier.padding(top = 22.dp), large = true)
-                    StatsRecapCard(data, onRecap, onExport, Modifier.padding(top = 22.dp), large = true)
-                }
-            }
-        }
-    }
-}
 
 // ---------------- 通用块 ----------------
 

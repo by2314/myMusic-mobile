@@ -54,11 +54,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -94,16 +92,16 @@ import com.github.mytv.music.ui.charts.DiscoverErrorState
 import com.github.mytv.music.ui.charts.GridRow
 import com.github.mytv.music.ui.charts.ProviderChips
 import com.github.mytv.music.ui.charts.SkeletonCardGrid
-import com.github.mytv.music.ui.charts.TvDefaultFocus
 import com.github.mytv.music.ui.charts.formatPlayCount
 import com.github.mytv.music.ui.components.AppLoading
 import com.github.mytv.music.ui.components.ConnectedToggleGroup
-import com.github.mytv.music.ui.components.ListRow
 import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.PageScaffold
 import com.github.mytv.music.ui.components.SectionLabel
 import com.github.mytv.music.ui.components.sharedCollectionCover
 import com.github.mytv.music.ui.components.Skeleton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * 歌单：推荐 / 分类 / 听歌模式三种浏览方式。手机两列网格，平板四列且按钮组移到标题右侧；
@@ -1102,230 +1100,8 @@ private fun FeaturePlaylist(
 
 // ---------------- 电视 ----------------
 
-@Composable
-private fun TvPlaylists(
-    state: MusicUiState,
-    playlists: PlaylistsUiState,
-    sources: List<ProviderInfo>,
-    actions: MusicActions,
-    onOpenSearch: () -> Unit,
-) {
-    val gutter = LocalAppWindow.current.gutter
-    Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = gutter),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("歌单", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text(playlistsSubtitle(playlists), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            IconButton(onClick = onOpenSearch, modifier = Modifier) {
-                Icon(Icons.Filled.Search, "搜索歌单")
-            }
-        }
-        // 浏览方式和来源各占一行：电视字号大，挤在一行会把“听歌模式”和平台名都截掉
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (playlists.canCategorize || playlists.canListen) {
-                ModeToggle(
-                    playlists,
-                    actions::setPlaylistMode,
-                    Modifier.padding(start = gutter).width(if (playlists.canListen) 560.dp else 320.dp),
-                )
-            }
-            ProviderChips(
-                sources,
-                playlists.providerId,
-                actions::selectPlaylistSource,
-                Modifier.weight(1f).padding(start = 16.dp),
-                allLabel = "全部音源",
-                allSelected = playlists.allSources,
-                onSelectAll = { actions.selectPlaylistSource(ALL_PLAYLIST_SOURCES) },
-            )
-        }
-        Box(Modifier.weight(1f)) {
-            when {
-                // 全音源：分类按平台分别取数、听歌模式按平台分组；推荐页只提示先选平台
-                playlists.allSources && playlists.categoryMode() -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 48.dp),
-                ) {
-                    aggregateCategoryContent(
-                        playlists,
-                        sources,
-                        actions,
-                        4,
-                        gutter,
-                        aggregateCategoryGroups(playlists.aggregateCategories),
-                    )
-                }
-                playlists.allSources && playlists.listeningMode() -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 48.dp),
-                ) {
-                    aggregateListeningContent(state, playlists, actions, 3, gutter)
-                }
-                playlists.allSources -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 48.dp),
-                ) {
-                    allSourceRecommendContent(sources, actions)
-                }
-                playlists.categoryMode() -> TvCategories(playlists, actions)
-                playlists.listeningMode() -> TvListening(playlists, actions)
-                else -> TvRecommendations(playlists, sources, actions)
-            }
-        }
-    }
-}
 
-@Composable
-private fun TvRecommendations(playlists: PlaylistsUiState, sources: List<ProviderInfo>, actions: MusicActions) {
-    val gutter = LocalAppWindow.current.gutter
-    val items = playlists.recommendations
-    val firstFocus = remember { FocusRequester() }
-    TvDefaultFocus(firstFocus, key = items.isNotEmpty() || playlists.canListen)
-    val other = sources.firstOrNull { it.id != playlists.providerId }
-    when {
-        items.isEmpty() && playlists.recommendationsLoading -> Column(Modifier.padding(horizontal = gutter, vertical = 16.dp)) {
-            Skeleton(Modifier.fillMaxWidth().height(150.dp), RoundedCornerShape(28.dp))
-            AppLoading(contained = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                repeat(6) { Skeleton(Modifier.size(150.dp), RoundedCornerShape(20.dp)) }
-            }
-        }
-        items.isEmpty() && playlists.recommendationsError.isNotBlank() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            DiscoverErrorState(
-                title = "推荐歌单没有加载出来",
-                message = "${playlists.providerName}：${playlists.recommendationsError}",
-                onRetry = actions::refreshPlaylists,
-                secondaryLabel = other?.let { "换成${it.name}" },
-                onSecondary = other?.let { { actions.selectPlaylistSource(it.id) } },
-            )
-        }
-        items.isEmpty() -> Column(Modifier.fillMaxSize().padding(horizontal = gutter), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (playlists.canListen) {
-                QuickListenCard(
-                    starting = playlists.quickListenStarting,
-                    onClick = actions::quickListen,
-                    modifier = Modifier.padding(top = 16.dp).focusRequester(firstFocus),
-                )
-            }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                EmptyState(
-                    icon = Icons.AutoMirrored.Filled.QueueMusic,
-                    title = if (playlists.canRecommend) "这个平台暂时没有推荐歌单" else "这个平台没有推荐歌单",
-                    message = if (playlists.canCategorize) "可以按分类浏览。" else "换一个来源看看。",
-                    actionLabel = if (playlists.canCategorize) "按分类浏览" else "刷新",
-                    onAction = {
-                        if (playlists.canCategorize) actions.setPlaylistMode(PlaylistMode.Category) else actions.refreshPlaylists()
-                    },
-                )
-            }
-        }
-        else -> {
-            val lead = items.first()
-            val rows = remember(items) { items.drop(1).chunked(10) }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp)) {
-                if (playlists.canListen) {
-                    item(key = "quickListen", contentType = "quickListen") {
-                        QuickListenCard(
-                            starting = playlists.quickListenStarting,
-                            onClick = actions::quickListen,
-                            modifier = Modifier
-                                .padding(horizontal = gutter)
-                                .padding(bottom = 12.dp)
-                                .then(Modifier.focusRequester(firstFocus)),
-                        )
-                    }
-                }
-                item(key = "lead", contentType = "lead") {
-                    FeaturePlaylist(
-                        lead,
-                        150.dp,
-                        { actions.openPlaylist(lead) },
-                        Modifier.padding(horizontal = gutter),
-                        focus = if (rows.isEmpty() && !playlists.canListen) firstFocus else null,
-                    )
-                }
-                itemsIndexed(
-                    rows,
-                    key = { _, row -> "row:${row.first().id}" },
-                    contentType = { _, _ -> "playlistRow" },
-                ) { rowIndex, row ->
-                    Column(Modifier.padding(top = 16.dp)) {
-                        Text(
-                            if (rowIndex == 0) "为你推荐" else "更多推荐",
-                            Modifier.padding(horizontal = gutter),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = gutter, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            itemsIndexed(
-                                row,
-                                key = { _, playlist -> playlist.id },
-                                contentType = { _, _ -> "playlist" },
-                            ) { index, playlist ->
-                                PlaylistCard(
-                                    playlist,
-                                    actions,
-                                    Modifier
-                                        .width(150.dp)
-                                        .then(
-                                            if (rowIndex == 0 && index == 0 && !playlists.canListen) Modifier.focusRequester(firstFocus)
-                                            else Modifier,
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-                if (playlists.recommendationsError.isNotBlank()) {
-                    item(key = "partial", contentType = "partial") {
-                        Box(Modifier.padding(horizontal = gutter, vertical = 8.dp)) {
-                            ErrorBlock(playlists.recommendationsError, actions::refreshPlaylists)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
-/** 电视听歌模式：左侧分组，右侧四列封面网格。没有翻页，模式总量不大。 */
-@Composable
-private fun TvListening(playlists: PlaylistsUiState, actions: MusicActions) {
-    val gutter = LocalAppWindow.current.gutter
-    val groups = listOf("全部") + playlists.listenGroups
-    val selectedIndex = groups.indexOf(playlists.listenGroup).coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0))
-    val selectedFocus = remember { FocusRequester() }
-    TvDefaultFocus(selectedFocus, key = groups.size)
-    Row(
-        Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(32.dp),
-    ) {
-        // 分组栏比分类页窄：听歌模式的分组名很短，多出来的宽度留给卡片
-        LazyColumn(Modifier.width(240.dp).fillMaxHeight(), state = listState, contentPadding = PaddingValues(bottom = 48.dp)) {
-            itemsIndexed(groups, key = { _, group -> "listenGroup:$group" }, contentType = { _, _ -> "listenGroup" }) { index, group ->
-                ListRow(
-                    title = group,
-                    index = 0,
-                    count = 1,
-                    onClick = { actions.selectListenGroup(group) },
-                    modifier = if (index == selectedIndex) Modifier.focusRequester(selectedFocus) else Modifier.padding(bottom = 2.dp),
-                    selected = playlists.listenGroup == group,
-                    showChevron = false,
-                )
-            }
-        }
-        TvListeningGrid(playlists, actions)
-    }
-}
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.TvListeningGrid(playlists: PlaylistsUiState, actions: MusicActions) {
@@ -1375,58 +1151,6 @@ private fun androidx.compose.foundation.layout.RowScope.TvListeningGrid(playlist
     }
 }
 
-/** 电视分类：左侧竖排分组和分类，右侧四列网格 + 翻页。默认焦点在当前分类上。 */
-@Composable
-private fun TvCategories(playlists: PlaylistsUiState, actions: MusicActions) {
-    val gutter = LocalAppWindow.current.gutter
-    val entries = remember(playlists.categories) { categoryEntries(playlists.categories) }
-    val selectedIndex = entries.indexOfFirst {
-        (it is CategoryEntry.All && playlists.selectedCategoryId.isBlank()) ||
-            (it is CategoryEntry.Item && it.category.id == playlists.selectedCategoryId)
-    }.coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0))
-    val selectedFocus = remember { FocusRequester() }
-    TvDefaultFocus(selectedFocus, key = entries.size)
-    Row(Modifier.fillMaxSize().padding(start = gutter, end = gutter, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-        LazyColumn(Modifier.width(280.dp).fillMaxHeight(), state = listState, contentPadding = PaddingValues(bottom = 48.dp)) {
-            if (playlists.categories.isEmpty() && playlists.categoriesLoading) {
-                item(key = "loading", contentType = "loading") { AppLoading(text = "正在读取分类…") }
-            }
-            if (playlists.categoriesError.isNotBlank()) {
-                item(key = "error", contentType = "error") { ErrorBlock("分类列表没有加载出来", actions::refreshPlaylists) }
-            }
-            itemsIndexed(
-                entries,
-                key = { _, entry -> entry.key },
-                contentType = { _, _ -> "categoryEntry" },
-            ) { index, entry ->
-                val focusModifier = if (index == selectedIndex) Modifier.focusRequester(selectedFocus) else Modifier
-                when (entry) {
-                    is CategoryEntry.All -> ListRow(
-                        title = "全部",
-                        index = 0,
-                        count = 1,
-                        onClick = actions::clearCategory,
-                        modifier = focusModifier,
-                        selected = playlists.selectedCategoryId.isBlank(),
-                        showChevron = false,
-                    )
-                    is CategoryEntry.Header -> SectionLabel(entry.group)
-                    is CategoryEntry.Item -> ListRow(
-                        title = entry.category.name,
-                        index = entry.index,
-                        count = entry.count,
-                        onClick = { actions.selectCategory(entry.category) },
-                        modifier = focusModifier.padding(bottom = 2.dp),
-                        selected = entry.category.id == playlists.selectedCategoryId,
-                        showChevron = false,
-                    )
-                }
-            }
-        }
-        TvCategoryGrid(playlists, actions)
-    }
-}
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.TvCategoryGrid(playlists: PlaylistsUiState, actions: MusicActions) {
@@ -1527,16 +1251,5 @@ private sealed interface CategoryEntry {
 
     data class Item(val category: PlaylistCategory, val index: Int, val count: Int) : CategoryEntry {
         override val key = "cat:${category.group}:${category.id}"
-    }
-}
-
-private fun categoryEntries(categories: List<PlaylistCategory>): List<CategoryEntry> = buildList {
-    add(CategoryEntry.All)
-    categories.groupBy { it.group.ifBlank { "其他" } }.forEach { (group, items) ->
-        // id 为空的聚合项（如网易的“全部”）由固定的 CategoryEntry.All 负责，不重复列出
-        val visible = items.filter { it.id.isNotBlank() }
-        if (visible.isEmpty()) return@forEach
-        add(CategoryEntry.Header(group))
-        visible.forEachIndexed { index, category -> add(CategoryEntry.Item(category, index, visible.size)) }
     }
 }

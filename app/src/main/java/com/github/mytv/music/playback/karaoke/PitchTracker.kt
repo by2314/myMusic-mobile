@@ -43,12 +43,7 @@ internal class Yin(
     /** 上一次 [analyze] 整窗的均方根，约 0..1。 */
     val rms: Float get() = cachedRms
 
-    fun candidateHz(i: Int): Float = RhythmNative.yinCandidateHz(handle, i)
-
     fun candidateMidi(i: Int): Float = result[i]
-
-    /** 候选那个谷的 CMNDF 值（越小越像周期信号）。 */
-    fun candidateValue(i: Int): Float = RhythmNative.yinCandidateValue(handle, i)
 
     /**
      * 分析 [samples] 里从 [offset] 起的一窗，返回候选个数。整窗均方根低于 [minRms] 时不做变换直接返回 0
@@ -74,8 +69,6 @@ internal class Yin(
 
     companion object {
         const val THRESHOLD = 0.20
-        const val MIN_HZ = 65.0
-        const val MAX_HZ = 1000.0
         private const val MAX_CANDIDATES = 8
 
         /** 窗长：2048 @ 48kHz 的时长（约 42.7ms）换算到 [sampleRate]，取偶数。 */
@@ -86,12 +79,6 @@ internal class Yin(
          * 取前半窗的后半段，约整窗的 3/8，起音、收音的判定才不会整体偏晚。
          */
         fun centerOf(window: Int): Int = window * 3 / 8
-
-        fun midiOf(hz: Double): Float = (69.0 + 12.0 * ln(hz / 440.0) / ln(2.0)).toFloat()
-
-        fun midiOf(hz: Float): Float = midiOf(hz.toDouble())
-
-        fun hzOf(midi: Float): Double = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
 
         /** 均方根（约 0..1）换成 dBFS；静音是 −120。 */
         fun dbOf(rms: Float): Float = if (rms > 1e-6f) (20.0 * log10(rms.toDouble())).toFloat() else -120f

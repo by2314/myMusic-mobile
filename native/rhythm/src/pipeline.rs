@@ -20,7 +20,6 @@ const ECHO_MS: f32 = 300.0;
 const BIQUAD_Q: f64 = 0.70710678;
 const MAX_CHANNELS: usize = 8;
 
-#[derive(Clone)]
 struct Biquad {
     z1: [f32; MAX_CHANNELS],
     z2: [f32; MAX_CHANNELS],
@@ -286,7 +285,7 @@ impl PipelineDsp {
     }
 }
 
-unsafe fn buffer_pos_limit(env: &mut JNIEnv, buf: &JByteBuffer) -> Option<(i32, i32)> {
+pub(crate) unsafe fn buffer_pos_limit(env: &mut JNIEnv, buf: &JByteBuffer) -> Option<(i32, i32)> {
     let pos = env.call_method(buf, "position", "()I", &[]).ok()?.i().ok()?;
     let limit = env.call_method(buf, "limit", "()I", &[]).ok()?.i().ok()?;
     Some((pos, limit))

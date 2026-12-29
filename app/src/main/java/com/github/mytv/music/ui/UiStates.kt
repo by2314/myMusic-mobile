@@ -290,8 +290,6 @@ sealed interface UiEvent {
     class AiClassified(val text: String, val undo: () -> Unit) : UiEvent
 }
 
-data class LinkPreview(val link: Boolean, val text: String)
-
 /** 从文件导入的进度（设计稿 06 节 ⑬）：读文件 → 预览 → 写库。外壳按它挂导入预览面板，从哪一页导入都盖在上面。 */
 sealed interface TransferUi {
     data object Idle : TransferUi

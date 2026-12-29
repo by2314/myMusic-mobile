@@ -48,11 +48,9 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -102,6 +100,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * 列表里的一行：一句歌词，或一段间奏三点（[line] 为 null）。[nextMs] 是下一行开始，算三点和整句进度用；
@@ -166,8 +166,6 @@ internal fun rushBlurDp(distance: Int, depth: Float, manual: Boolean): Float =
 internal fun rushShouldSnap(target: Int, firstVisible: Int, placed: Boolean, reduceMotion: Boolean, resized: Boolean): Boolean =
     !placed || reduceMotion || resized || abs(target - firstVisible) > RUSH_SNAP_ROWS
 
-/** 列表的上下留白：上面 1/3、下面 2/3 视口高，第一行和最后一行也能停到 1/3 处。 */
-internal fun rushAnchorPadding(viewport: Float): Pair<Float, Float> = viewport * RUSH_ANCHOR to viewport * (1f - RUSH_ANCHOR)
 
 /** 当前设置的样子（组合阶段读一次）。 */
 @Immutable

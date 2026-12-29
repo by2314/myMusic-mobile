@@ -10,10 +10,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
@@ -28,6 +26,8 @@ import androidx.compose.ui.unit.toSize
 import com.github.mytv.music.ui.components.Fold
 import com.github.mytv.music.ui.components.LocalAppWindow
 import kotlin.math.roundToInt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** 半开的折痕不挡像素，但弯着看不清：两侧各留这么宽不放字。双屏的铰链本身有宽度，不另加。 */
 val FoldMargin = 16.dp
@@ -207,40 +207,6 @@ fun FoldRow(
                 first.place(0, 0)
                 second.place(endX, 0)
             }
-        }
-    }
-}
-
-/**
- * 上下两块：横折痕（桌面姿态、双横）把它切开时，[top] 收到折痕上缘再让 [FoldMargin]，[bottom] 从折痕下缘再让开始；
- * 没有横折痕时按 [topFraction] 分。需要有界的高度（一般是撑满的页面）。
- */
-@Composable
-fun FoldColumn(
-    modifier: Modifier = Modifier,
-    topFraction: Float = 0.5f,
-    top: @Composable () -> Unit,
-    bottom: @Composable () -> Unit,
-) {
-    val fold = LocalAppWindow.current.fold
-    val anchor = rememberFoldAnchor()
-    Layout(
-        content = {
-            Box(propagateMinConstraints = true) { top() }
-            Box(propagateMinConstraints = true) { bottom() }
-        },
-        modifier = modifier.foldAnchor(anchor),
-    ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.minHeight
-        val split = anchor.split(fold, FoldMargin.toPx())?.takeIf { !it.vertical }
-        val topH = split?.firstEnd?.roundToInt() ?: (height * topFraction).roundToInt()
-        val bottomY = split?.secondStart?.roundToInt() ?: topH
-        val first = measurables[0].measure(Constraints.fixed(width, topH.coerceIn(0, height)))
-        val second = measurables[1].measure(Constraints.fixed(width, (height - bottomY).coerceIn(0, height)))
-        layout(width, height) {
-            first.place(0, 0)
-            second.place(0, bottomY)
         }
     }
 }

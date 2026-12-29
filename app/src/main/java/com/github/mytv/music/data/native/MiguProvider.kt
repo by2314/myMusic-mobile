@@ -1339,8 +1339,6 @@ internal fun miguPlayableStream(info: MiguAudioInfo): PlayableStream = PlayableS
     preview = info.preview,
 )
 
-internal fun miguAudioMeetsQuality(info: MiguAudioInfo, requested: AudioQuality): Boolean =
-    MIGU_QUALITY_LADDER.atLeast(info.quality, requested)
 
 internal fun miguAudioInfoBetter(candidate: MiguAudioInfo, current: MiguAudioInfo): Boolean {
     val candidateRank = MIGU_QUALITY_LADDER.indexOf(candidate.quality)

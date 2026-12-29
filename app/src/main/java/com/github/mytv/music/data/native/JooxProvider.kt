@@ -1411,15 +1411,7 @@ internal fun jooxPlayableStream(info: JooxAudioInfo): PlayableStream = PlayableS
     level = info.quality.id,
 )
 
-internal fun jooxAudioMeetsQuality(info: JooxAudioInfo, requested: AudioQuality): Boolean =
-    JOOX_QUALITY_LADDER.atLeast(info.quality, requested)
 
-internal fun jooxAudioInfoBetter(candidate: JooxAudioInfo, current: JooxAudioInfo): Boolean {
-    val candidateRank = JOOX_QUALITY_LADDER.indexOf(candidate.quality)
-    val currentRank = JOOX_QUALITY_LADDER.indexOf(current.quality)
-    if (candidateRank != currentRank) return candidateRank < currentRank
-    return candidate.bitrate > current.bitrate
-}
 
 /** 一首歌两个来源的详情：open track 的地址只按档位归好，legacy 的走 kbps_map 可用性判断。 */
 private class JooxSongDetail(

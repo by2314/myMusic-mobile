@@ -56,46 +56,6 @@ internal val RESERVED_REMOTE_SHORTCUT_KEYS: Set<Int> = setOf(
 /** 这个键能不能被绑定成遥控器快捷指令。 */
 fun isBindableRemoteShortcutKey(keyCode: Int): Boolean = keyCode !in RESERVED_REMOTE_SHORTCUT_KEYS
 
-/** 设置页和按键提示里显示的按键名。 */
-fun remoteShortcutKeyLabel(keyCode: Int): String = when (keyCode) {
-    KeyEvent.KEYCODE_MENU -> "菜单键"
-    KeyEvent.KEYCODE_INFO -> "信息键"
-    KeyEvent.KEYCODE_SETTINGS -> "设置键"
-    KeyEvent.KEYCODE_SEARCH -> "搜索键"
-    KeyEvent.KEYCODE_BOOKMARK -> "书签键"
-    KeyEvent.KEYCODE_GUIDE -> "节目指南键"
-    KeyEvent.KEYCODE_HELP -> "帮助键"
-    KeyEvent.KEYCODE_PROG_RED -> "红色键"
-    KeyEvent.KEYCODE_PROG_GREEN -> "绿色键"
-    KeyEvent.KEYCODE_PROG_YELLOW -> "黄色键"
-    KeyEvent.KEYCODE_PROG_BLUE -> "蓝色键"
-    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "播放 / 暂停键"
-    KeyEvent.KEYCODE_MEDIA_PLAY -> "播放键"
-    KeyEvent.KEYCODE_MEDIA_PAUSE -> "暂停键"
-    KeyEvent.KEYCODE_MEDIA_STOP -> "停止键"
-    KeyEvent.KEYCODE_MEDIA_NEXT -> "下一首键"
-    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "上一首键"
-    KeyEvent.KEYCODE_MEDIA_REWIND -> "快退键"
-    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "快进键"
-    KeyEvent.KEYCODE_CHANNEL_UP -> "频道 + 键"
-    KeyEvent.KEYCODE_CHANNEL_DOWN -> "频道 − 键"
-    KeyEvent.KEYCODE_TV_INPUT -> "信号源键"
-    KeyEvent.KEYCODE_CAPTIONS -> "字幕键"
-    KeyEvent.KEYCODE_LANGUAGE_SWITCH -> "语言键"
-    KeyEvent.KEYCODE_0 -> "数字键 0"
-    KeyEvent.KEYCODE_1 -> "数字键 1"
-    KeyEvent.KEYCODE_2 -> "数字键 2"
-    KeyEvent.KEYCODE_3 -> "数字键 3"
-    KeyEvent.KEYCODE_4 -> "数字键 4"
-    KeyEvent.KEYCODE_5 -> "数字键 5"
-    KeyEvent.KEYCODE_6 -> "数字键 6"
-    KeyEvent.KEYCODE_7 -> "数字键 7"
-    KeyEvent.KEYCODE_8 -> "数字键 8"
-    KeyEvent.KEYCODE_9 -> "数字键 9"
-    KeyEvent.KEYCODE_STAR -> "＊ 键"
-    KeyEvent.KEYCODE_POUND -> "＃ 键"
-    else -> KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_").let { "按键 $it" }
-}
 
 /**
  * DataStore 里的 `remote_shortcuts` 键编解码：逗号分隔的 `keyCode:short|long:actionId`。

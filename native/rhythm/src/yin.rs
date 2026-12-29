@@ -29,7 +29,6 @@ pub struct YinDsp {
     diff: Vec<f64>,
     cmndf: Vec<f64>,
     hz: [f32; MAX_CANDIDATES],
-    value: [f32; MAX_CANDIDATES],
     source: Vec<f32>,
     analyzed: bool,
     pub candidates: usize,
@@ -72,7 +71,6 @@ impl YinDsp {
             diff: vec![0.0; half],
             cmndf: vec![0.0; half],
             hz: [0.0; MAX_CANDIDATES],
-            value: [0.0; MAX_CANDIDATES],
             source: vec![0.0; window],
             analyzed: false,
             candidates: 0,
@@ -197,7 +195,6 @@ impl YinDsp {
         };
         let index = self.candidates;
         self.hz[index] = (self.sample_rate as f64 / (tau as f64 + shift)) as f32;
-        self.value[index] = self.cmndf[tau] as f32;
         self.candidates += 1;
     }
 
@@ -212,10 +209,6 @@ impl YinDsp {
 
     pub fn candidate_hz(&self, i: usize) -> f32 {
         self.hz.get(i).copied().unwrap_or(0.0)
-    }
-
-    pub fn candidate_value(&self, i: usize) -> f32 {
-        self.value.get(i).copied().unwrap_or(0.0)
     }
 
     #[cfg(test)]
@@ -334,64 +327,6 @@ pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_y
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_yinAnalyze(
-    env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    samples: JFloatArray,
-    offset: jint,
-    min_rms: jfloat,
-) -> jint {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let dsp = match (handle as *mut YinDsp).as_mut() {
-            Some(d) => d,
-            None => return 0,
-        };
-        if offset < 0 {
-            return 0;
-        }
-        let window = dsp.window;
-        if env.get_array_length(&samples).unwrap_or(0) < offset + window as jint {
-            return 0;
-        }
-        if env.get_float_array_region(&samples, offset, &mut dsp.source[..window]).is_err() {
-            return 0;
-        }
-        dsp.analyze_source(min_rms) as jint
-    }))
-    .unwrap_or(0);
-    result
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_yinRms(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) -> jfloat {
-    catch_unwind(AssertUnwindSafe(|| {
-        (handle as *mut YinDsp).as_ref().map(|d| d.rms).unwrap_or(0.0)
-    }))
-    .unwrap_or(0.0)
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_yinCandidateHz(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    index: jint,
-) -> jfloat {
-    catch_unwind(AssertUnwindSafe(|| {
-        (handle as *mut YinDsp)
-            .as_ref()
-            .map(|d| d.candidate_hz(index.max(0) as usize))
-            .unwrap_or(0.0)
-    }))
-    .unwrap_or(0.0)
-}
-
-#[no_mangle]
 pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_yinAnalyzeCandidates(
     env: JNIEnv,
     _class: JClass,
@@ -430,22 +365,6 @@ pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_y
         count as jint
     }))
     .unwrap_or(0)
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_yinCandidateValue(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    index: jint,
-) -> jfloat {
-    catch_unwind(AssertUnwindSafe(|| {
-        (handle as *mut YinDsp)
-            .as_ref()
-            .map(|d| d.candidate_value(index.max(0) as usize))
-            .unwrap_or(0.0)
-    }))
-    .unwrap_or(0.0)
 }
 
 #[no_mangle]

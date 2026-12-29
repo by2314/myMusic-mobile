@@ -10,7 +10,6 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.github.mytv.music.AppLog
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -212,14 +211,6 @@ internal fun confineToRoots(path: String, roots: List<LxStorageRoot>): File? {
     return candidate
 }
 
-/** 面板服务在单测里的默认值：没有电视存储可看。 */
-internal object EmptyTvStorage : TvStorageProvider {
-    override fun needsPermission(): Boolean = false
-    override fun roots(): List<LxStorageRoot> = emptyList()
-    override fun list(path: String): TvFolderResult = TvFolderResult.Outside
-    override fun resolveScript(path: String): File? = null
-}
-
 /** 列目录要的权限：Android 11 起是「所有文件管理」，更早只要读存储。 */
 internal fun canBrowseStorage(context: Context): Boolean =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -273,11 +264,6 @@ internal fun openAppDetailsForStorage(context: Context): Boolean = runCatching {
     )
 }.isSuccess
 
-/** 读写失败时给一句人能懂的话，别把 IOException 的类名抛到面板上。 */
-internal fun storageErrorMessage(error: Throwable): String = when (error) {
-    is IOException -> "电视读这个文件失败"
-    else -> error.message?.lineSequence()?.firstOrNull()?.take(200).orEmpty().ifBlank { "导入失败，未保存" }
-}
 
 /** `/storage/<卷>/Android/data/<包>/files` → `/storage/<卷>`。 */
 private fun volumeRoot(appFiles: File): File? {

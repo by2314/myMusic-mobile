@@ -3788,8 +3788,6 @@ internal fun qqPlayableStream(info: QQAudioInfo, extra: Map<String, String> = em
         extra = extra,
     )
 
-internal fun qqAudioMeetsQuality(info: QQAudioInfo, requested: AudioQuality): Boolean =
-    QQ_QUALITY_LADDER.atLeast(info.quality, requested)
 
 internal fun qqAudioInfoBetter(candidate: QQAudioInfo, current: QQAudioInfo): Boolean {
     val candidateRank = QQ_QUALITY_LADDER.indexOf(candidate.quality)

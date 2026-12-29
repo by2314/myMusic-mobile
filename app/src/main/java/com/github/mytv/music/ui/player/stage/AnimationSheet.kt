@@ -51,7 +51,6 @@ import androidx.compose.material.icons.filled.Save
 import com.github.mytv.music.ui.components.AppAlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import com.github.mytv.music.ui.components.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -63,8 +62,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarData
-import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -74,14 +71,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +88,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -141,7 +135,6 @@ import com.github.mytv.music.ui.components.AdaptiveSheet
 import com.github.mytv.music.ui.components.ConnectedToggleGroup
 import com.github.mytv.music.ui.components.FoldSide
 import com.github.mytv.music.ui.components.ListRow
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.LocalSheetClose
 import com.github.mytv.music.ui.components.SectionLabel
 import com.github.mytv.music.ui.components.SegmentedGroup
@@ -157,6 +150,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.random.Random
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * 播放页给面板的“这首歌”一行：正在显示 [shownId]，理由 [decision]，固定用的 [pinnedId]；
@@ -1011,37 +1006,6 @@ private fun ModeCard(
     }
 }
 
-/**
- * 电视上带撤销的提示条：出现时焦点挪到“撤销”上，收起后由面板把焦点放回去（见 toast）。
- * 提示条压在滚动区上面，按 ↑ 走不回面板：↑ 就当“不撤销”，提示条收起、焦点回面板。
- * [onFocused] 报“撤销”是不是还拿着焦点，用户自己走开了就不动焦点。
- */
-@Composable
-private fun TvUndoSnackbar(data: SnackbarData, label: String, onFocused: (Boolean) -> Unit) {
-    val actionFocus = remember { FocusRequester() }
-    Snackbar(
-        modifier = Modifier.padding(12.dp),
-        action = {
-            TextButton(
-                onClick = { data.performAction() },
-                modifier = Modifier
-                    .focusRequester(actionFocus)
-                    .onFocusChanged { onFocused(it.isFocused) }
-                    .onPreviewKeyEvent { event ->
-                        if (event.key != Key.DirectionUp) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyDown) data.dismiss()
-                        true
-                    }
-                    ,
-                colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor),
-            ) { Text(label) }
-        },
-    ) { Text(data.visuals.message) }
-    LaunchedEffect(data) {
-        delay(50)
-        runCatching { actionFocus.requestFocus() }
-    }
-}
 
 /** 预设卡片名字旁的“预设”角标。 */
 @Composable

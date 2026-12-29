@@ -44,7 +44,7 @@ jobs:
           metadata=$(find app/build/outputs/apk/full/release -name output-metadata.json | head -1)
           version=$(jq -r '.elements[0].versionName' "$metadata")
           code=$(jq -r '.elements[0].versionCode' "$metadata")
-          # versionName 固定为 1.0，标签带上 versionCode（运行号），每次构建的发布互不覆盖
+          # versionName 来自 app/build.gradle.kts（1.2），标签带上 versionCode（运行号），每次构建的发布互不覆盖
           tag="v${version}.${code}"
           mkdir -p dist
           asset_base="myMusic-${version}.${code}"

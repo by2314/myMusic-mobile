@@ -1,9 +1,3 @@
-use jni::objects::{JByteArray, JByteBuffer, JClass, JValue};
-use jni::sys::{jboolean, jfloat, jint, jlong, JNI_FALSE, JNI_TRUE};
-use jni::JNIEnv;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::slice;
-
 pub struct GainDsp {
     pub sample_rate: i32,
     pub current_gain: f32,
@@ -15,8 +9,6 @@ pub struct GainDsp {
     pub rms_env: f32,
     pub peak_env: f32,
     pub agc_gain: f32,
-    input_scratch: Vec<i8>,
-    output_scratch: Vec<i8>,
 }
 
 impl GainDsp {
@@ -32,8 +24,6 @@ impl GainDsp {
             rms_env: INITIAL_RMS,
             peak_env: 0.0,
             agc_gain: 1.0,
-            input_scratch: Vec::new(),
-            output_scratch: Vec::new(),
         };
         dsp.configure(sample_rate, target_gain);
         dsp
@@ -72,6 +62,7 @@ impl GainDsp {
         self.agc_gain = 1.0;
     }
 
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn process(
         &mut self,
@@ -154,186 +145,10 @@ const TARGET_RMS: f32 = 0.13;
 const MIN_AGC: f32 = 0.1;
 const MAX_AGC: f32 = 2.0;
 const LIMIT: f32 = 0.98;
+#[cfg(test)]
 const PCM_16BIT: i32 = 2;
+#[cfg(test)]
 const PCM_FLOAT: i32 = 4;
-
-unsafe fn buffer_pos_limit(env: &mut JNIEnv, buf: &JByteBuffer) -> Option<(i32, i32)> {
-    let pos = env.call_method(buf, "position", "()I", &[]).ok()?.i().ok()?;
-    let limit = env.call_method(buf, "limit", "()I", &[]).ok()?.i().ok()?;
-    Some((pos, limit))
-}
-
-unsafe fn set_buffer_position(env: &mut JNIEnv, buf: &JByteBuffer, pos: i32) -> bool {
-    env.call_method(buf, "position", "(I)Ljava/nio/Buffer;", &[JValue::Int(pos)])
-        .is_ok()
-}
-
-unsafe fn process_buffers(
-    env: &mut JNIEnv,
-    dsp: &mut GainDsp,
-    input: &JByteBuffer,
-    output: &JByteBuffer,
-    target_gain: f32,
-    fallback: bool,
-    player_volume: f32,
-    encoding: i32,
-) -> Option<()> {
-    let (in_pos, in_limit) = buffer_pos_limit(env, input)?;
-    let (out_pos, _out_limit) = buffer_pos_limit(env, output)?;
-    if in_pos < 0 || in_limit < in_pos || out_pos < 0 {
-        return None;
-    }
-    let size = (in_limit - in_pos) as usize;
-    if size == 0 {
-        return Some(());
-    }
-
-    let in_direct = env.get_direct_buffer_address(input).ok().map(|p| {
-        (p, env.get_direct_buffer_capacity(input).unwrap_or(0))
-    });
-    let out_direct = env.get_direct_buffer_address(output).ok().map(|p| {
-        (p, env.get_direct_buffer_capacity(output).unwrap_or(0))
-    });
-    if let Some((_p, cap)) = in_direct {
-        if in_pos as usize + size > cap { return None; }
-    }
-    if let Some((_p, cap)) = out_direct {
-        if out_pos as usize + size > cap { return None; }
-    }
-
-    // heap buffer 复用句柄内 scratch；direct buffer 直接零拷贝切片，支持两者混用
-    let mut in_buf = std::mem::take(&mut dsp.input_scratch);
-    let mut out_buf = std::mem::take(&mut dsp.output_scratch);
-    if in_direct.is_none() && in_buf.len() < size { in_buf.resize(size, 0); }
-    if out_direct.is_none() && out_buf.len() < size { out_buf.resize(size, 0); }
-
-    let result = (|| -> Option<()> {
-        if in_direct.is_none() {
-            let arr_obj = env.call_method(input, "array", "()[B", &[]).ok()?.l().ok()?;
-            let arr = JByteArray::from(arr_obj);
-            let off = env.call_method(input, "arrayOffset", "()I", &[]).ok()?.i().ok()?;
-            if off < 0 { return None; }
-            env.get_byte_array_region(&arr, off + in_pos, &mut in_buf[..size]).ok()?;
-        }
-        let in_slice: &[u8] = match in_direct {
-            Some((p, _)) => slice::from_raw_parts(p.add(in_pos as usize), size),
-            None => slice::from_raw_parts(in_buf.as_ptr() as *const u8, size),
-        };
-        let out_slice: &mut [u8] = match out_direct {
-            Some((p, _)) => slice::from_raw_parts_mut(p.add(out_pos as usize), size),
-            None => slice::from_raw_parts_mut(out_buf.as_mut_ptr() as *mut u8, size),
-        };
-        dsp.process(in_slice, out_slice, target_gain, fallback, player_volume, encoding);
-        if out_direct.is_none() {
-            let arr_obj = env.call_method(output, "array", "()[B", &[]).ok()?.l().ok()?;
-            let arr = JByteArray::from(arr_obj);
-            let off = env.call_method(output, "arrayOffset", "()I", &[]).ok()?.i().ok()?;
-            if off < 0 { return None; }
-            env.set_byte_array_region(&arr, off + out_pos, &out_buf[..size]).ok()?;
-        }
-        Some(())
-    })();
-    dsp.input_scratch = in_buf;
-    dsp.output_scratch = out_buf;
-    result?;
-
-    set_buffer_position(env, input, in_limit);
-    set_buffer_position(env, output, out_pos + size as i32);
-    Some(())
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_gainCreate(
-    _env: JNIEnv,
-    _class: JClass,
-    sample_rate: jint,
-    target_gain: jfloat,
-) -> jlong {
-    catch_unwind(AssertUnwindSafe(|| {
-        Box::into_raw(Box::new(GainDsp::new(sample_rate, target_gain))) as jlong
-    }))
-    .unwrap_or(0)
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_gainDestroy(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if handle != 0 {
-            drop(Box::from_raw(handle as *mut GainDsp));
-        }
-    }));
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_gainConfigure(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    sample_rate: jint,
-    target_gain: jfloat,
-) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let Some(dsp) = (handle as *mut GainDsp).as_mut() {
-            dsp.configure(sample_rate, target_gain);
-        }
-    }));
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_gainReset(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    target_gain: jfloat,
-) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let Some(dsp) = (handle as *mut GainDsp).as_mut() {
-            dsp.reset(target_gain);
-        }
-    }));
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_github_mytv_music_playback_RhythmNative_gainProcess(
-    mut env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    input: JByteBuffer,
-    output: JByteBuffer,
-    target_gain: jfloat,
-    fallback: jboolean,
-    player_volume: jfloat,
-    encoding: jint,
-) -> jboolean {
-    let ok = catch_unwind(AssertUnwindSafe(|| {
-        let dsp = match (handle as *mut GainDsp).as_mut() {
-            Some(d) => d,
-            None => return false,
-        };
-        if AsRef::<jni::objects::JObject>::as_ref(&input).is_null()
-            || AsRef::<jni::objects::JObject>::as_ref(&output).is_null()
-        {
-            return false;
-        }
-        process_buffers(
-            &mut env,
-            dsp,
-            &input,
-            &output,
-            target_gain,
-            fallback != 0,
-            player_volume,
-            encoding,
-        )
-        .is_some()
-    }))
-    .unwrap_or(false);
-    if ok { JNI_TRUE } else { JNI_FALSE }
-}
 
 #[cfg(test)]
 mod tests {

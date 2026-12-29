@@ -1,13 +1,7 @@
 package com.github.mytv.music.ui.settings
 
 import android.os.Build
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
-import com.github.mytv.music.MyMusicApp
 import com.github.mytv.music.aggregate.MatchStrictness
 import com.github.mytv.music.aggregate.PlaybackMode
 import com.github.mytv.music.data.AudioOutputMode
@@ -31,14 +25,11 @@ import com.github.mytv.music.data.local.LocalLibrary
 import com.github.mytv.music.data.local.LocalMusicSettings
 import com.github.mytv.music.data.local.LocalTitlePolicy
 import com.github.mytv.music.data.lx.LxPlatform
-import com.github.mytv.music.data.lx.LxSources
 import com.github.mytv.music.data.native.AudioQuality
 import com.github.mytv.music.data.sync.PanelOption
 import com.github.mytv.music.data.sync.PanelSetting
 import com.github.mytv.music.data.sync.PanelSettingKind
-import com.github.mytv.music.data.sync.PanelSettingsAccess
 import com.github.mytv.music.data.sync.PanelSettingsCatalog
-import com.github.mytv.music.data.sync.PanelSettingsEndpoint
 import com.github.mytv.music.data.sync.SyncUiState
 import com.github.mytv.music.playback.AutomixPlanner
 import com.github.mytv.music.playback.EqPresets
@@ -49,12 +40,10 @@ import com.github.mytv.music.playback.PlayerVolumeState
 import com.github.mytv.music.playback.karaoke.KaraokePrefs
 import com.github.mytv.music.playback.karaoke.KaraokeSettings
 import com.github.mytv.music.playback.karaoke.ScoreLevel
-import com.github.mytv.music.ui.AppNav
 import com.github.mytv.music.ui.MusicActions
 import com.github.mytv.music.ui.MusicUiState
 import com.github.mytv.music.ui.TopTab
 import com.github.mytv.music.ui.StartupPage
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.karaoke.Preset
 import com.github.mytv.music.ui.player.label
 import com.github.mytv.music.ui.player.stage.backdropLabel
@@ -68,8 +57,6 @@ import com.github.mytv.music.ui.theme.FontScale
 import com.github.mytv.music.ui.theme.LayoutMode
 import com.github.mytv.music.ui.theme.SchemeStyle
 import com.github.mytv.music.ui.theme.label
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -645,30 +632,4 @@ private fun CatalogBuilder.about() {
         "about.githubMirror", "GitHub 镜像源", GithubMirror.entries, { it.name }, { it.label },
         read = { it.ui.githubMirror },
     ) { actions.setGithubMirror(it) }
-}
-
-/**
- * 面板用的设置读写：每次请求都在主线程上读一份当前状态、按它建目录，再写。
- * 和设置页走同一套 MusicActions，改完设置页立刻跟着变。
- */
-@Composable
-internal fun rememberPanelSettingsAccess(app: AppNav): PanelSettingsAccess {
-    val musicApp = LocalContext.current.applicationContext as? MyMusicApp
-    return remember(app, musicApp) {
-        PanelSettingsEndpoint(
-            catalog = ::panelSettingsCatalog,
-            state = {
-                PanelSettingsState(
-                    ui = app.model.state.value,
-                    equalizer = app.model.equalizerState.value,
-                    karaoke = KaraokePrefs.state.value,
-                    local = musicApp?.localLibrary?.prefs?.value ?: LocalMusicSettings(),
-                    sync = app.model.syncState.value,
-                    lxAvailable = runCatching { LxSources.records.value.isNotEmpty() }.getOrDefault(false),
-                )
-            },
-            target = { PanelSettingsWriter(app.actions, musicApp?.localLibrary) },
-            onTv = { block -> withContext(Dispatchers.Main.immediate) { block() } },
-        )
-    }
 }

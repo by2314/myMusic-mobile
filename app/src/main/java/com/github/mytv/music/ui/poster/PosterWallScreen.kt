@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -37,13 +36,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +63,6 @@ import com.github.mytv.music.ui.MusicActions
 import com.github.mytv.music.ui.MusicUiState
 import com.github.mytv.music.ui.WallMenu
 import com.github.mytv.music.ui.WallMenuItem
-import com.github.mytv.music.ui.WallPageActions
 import com.github.mytv.music.ui.adaptive.foldAnchor
 import com.github.mytv.music.ui.charts.SongAction
 import com.github.mytv.music.ui.charts.SongActionsSheet
@@ -75,13 +71,13 @@ import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.components.LocalSharedTransitionScope
 import com.github.mytv.music.ui.components.RequestKeepScreenOn
 import com.github.mytv.music.ui.components.sharedNowPlayingCover
-import com.github.mytv.music.ui.player.AmbientClock
 import com.github.mytv.music.ui.player.rememberScreenReaderOn
 import com.github.mytv.music.ui.providerName
 import com.github.mytv.music.ui.theme.LocalAppearance
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * 队列海报墙：播放队列铺成的墙（[PosterWall]）加上浮层——顶栏胶囊（返回 + 标题）、“定位”和设置。
@@ -251,7 +247,7 @@ internal fun PosterWallScreen(
                             Modifier
                         },
                         // 封面在播放页上或飞行途中：浮层里画清晰的封面，卡里的压层和文字等落地再淡入
-                        coverFlying = isCurrent && coverShared && (!active || sharedScope?.isTransitionActive == true),
+                        coverFlying = isCurrent && coverShared && (!active || sharedScope.isTransitionActive),
                         lyricsLoading = isCurrent && !lyricsReady,
                         lightsOut = state.poster.lightsOut,
                     )
@@ -433,44 +429,6 @@ private fun SettingsButton(onSettings: () -> Unit, enabled: Boolean) {
     }
 }
 
-/**
- * 电视顶部一排：左边胶囊，最右是时钟，中间没有按钮——墙里的方向键永远留在墙里，这一排上的钮根本拿不到焦点，
- * 所以不画：返回用遥控器的返回键，“回到正在播放”和“海报墙设置”在长按 OK 的单曲操作面板里。
- * 空闲时胶囊淡出，时钟留着（时钟本来就是给空闲时看的）。读屏开着时胶囊旁边多一个“以列表浏览”。
- */
-@Composable
-private fun TvTopRow(
-    wall: PosterWallState,
-    title: String,
-    subtitle: String,
-    showClock: Boolean,
-    screenReader: Boolean,
-    onOpenQueue: () -> Unit,
-) {
-    val alpha = rememberChromeAlpha(wall)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 32.dp, end = 36.dp, top = 24.dp)
-            .heightIn(min = PillHeight),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f).graphicsLayer { this.alpha = alpha.value },
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 电视没有返回钮（遥控器有返回键）；这一排也不放定位 / 设置（选不到），只用一行提示告诉用户它们在哪
-            WallTitlePill(title, subtitle, onBack = null, Modifier.weight(1f, fill = false))
-            TvWallHint(withMenu = false, then = "回到正在播放、海报墙设置")
-            if (screenReader) ListEntry(onOpenQueue)
-        }
-        if (showClock) {
-            Spacer(Modifier.width(20.dp))
-            AmbientClock(overImages = true)
-        }
-    }
-}
 
 /** 浮层跟着 [PosterWallState.chromeVisible] 淡入淡出（电视空闲 6 秒、手机 / 平板 4 秒）；在效果里收集，只改图层透明度，不重组。 */
 @Composable

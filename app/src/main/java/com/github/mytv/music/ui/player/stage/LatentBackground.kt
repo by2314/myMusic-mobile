@@ -53,14 +53,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -81,7 +79,6 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.github.mytv.music.MyMusicApp
-import com.github.mytv.music.ui.components.LocalAppWindow
 import com.github.mytv.music.ui.player.COLOR_SAMPLE_PX
 import com.github.mytv.music.ui.player.RhythmFeed
 import com.github.mytv.music.ui.player.TvFrameGate
@@ -106,6 +103,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** Folia 默认主题 Midnight（baseThemes.ts 的 DEFAULT_THEME）和 DEFAULT_LATENT_BACKGROUND_TUNING。 */
 internal object LatentTuning {
@@ -398,12 +397,6 @@ internal fun packRgb(r: Float, g: Float, b: Float): Int =
 
 private fun unit8(v: Float): Int = floor(v.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
 
-/** W3C Compositing 的 soft-light：[backdrop] 是下层（mesh），[source] 是上层（点阵），都是 0..1。 */
-internal fun softLight(backdrop: Float, source: Float): Float {
-    if (source <= 0.5f) return backdrop - (1f - 2f * source) * backdrop * (1f - backdrop)
-    val d = if (backdrop <= 0.25f) ((16f * backdrop - 12f) * backdrop + 4f) * backdrop else sqrt(backdrop)
-    return backdrop + (2f * source - 1f) * (d - backdrop)
-}
 
 // ---------------------------------------------------------------- Folia 的音频响应和配色
 
@@ -1138,7 +1131,7 @@ internal fun LatentBackground(cover: String, playing: Boolean, modifier: Modifie
     val wantsAudio = analyzer != null && !still
     val audio = remember(wantsAudio) { if (wantsAudio) StageAudio() else null }
     val feed = remember(analyzer, audio) { if (analyzer != null && audio != null) StageAudioFeed(analyzer, audio) else null }
-    if (wantsAudio && analyzer != null) RhythmFeed(analyzer, playing)
+    if (wantsAudio) RhythmFeed(analyzer, playing)
     val paused by rememberUpdatedState(!playing)
 
     if (still) {

@@ -18,7 +18,6 @@ object RhythmNative {
     external fun destroy(handle: Long)
     external fun reset(handle: Long)
     external fun analyze(handle: Long, samples: FloatArray, sampleRateHz: Int, dtMs: Float, out: FloatArray): Boolean
-    external fun chroma(handle: Long, out: DoubleArray): Boolean
     external fun sinkCreate(): Long
     external fun sinkDestroy(handle: Long)
     external fun sinkPush(
@@ -31,19 +30,6 @@ object RhythmNative {
         windowsOut: FloatArray,
         offsetsOut: IntArray,
     ): Int
-    external fun gainCreate(sampleRate: Int, targetGain: Float): Long
-    external fun gainDestroy(handle: Long)
-    external fun gainConfigure(handle: Long, sampleRate: Int, targetGain: Float)
-    external fun gainReset(handle: Long, targetGain: Float)
-    external fun gainProcess(
-        handle: Long,
-        input: java.nio.ByteBuffer,
-        output: java.nio.ByteBuffer,
-        targetGain: Float,
-        fallback: Boolean,
-        playerVolume: Float,
-        encoding: Int,
-    ): Boolean
     external fun automixCreate(sampleRate: Int, channels: Int): Long
     external fun automixDestroy(handle: Long)
     external fun automixConfigure(handle: Long, sampleRate: Int, channels: Int)
@@ -87,7 +73,6 @@ object RhythmNative {
     ): Boolean
     external fun yinCreate(sampleRate: Int, window: Int, threshold: Double): Long
     external fun yinDestroy(handle: Long)
-    external fun yinAnalyze(handle: Long, samples: FloatArray, offset: Int, minRms: Float): Int
     external fun yinAnalyzeCandidates(
         handle: Long,
         samples: FloatArray,
@@ -95,9 +80,6 @@ object RhythmNative {
         minRms: Float,
         out: FloatArray,
     ): Int
-    external fun yinRms(handle: Long): Float
-    external fun yinCandidateHz(handle: Long, index: Int): Float
-    external fun yinCandidateValue(handle: Long, index: Int): Float
     external fun yinPeriodicityNear(handle: Long, midi: Float, cents: Float): Float
 }
 
@@ -141,13 +123,8 @@ class RhythmAnalysis {
     private val handle = RhythmNative.create()
     private val out = FloatArray(NATIVE_OUT_SIZE)
 
-    /** Raw all-band level, retained for diagnostics. */
-    internal var lastRawEnergy = 0f
-        private set
-
     fun reset() {
         RhythmNative.reset(handle)
-        lastRawEnergy = 0f
     }
 
     fun analyzePcm(
@@ -160,7 +137,6 @@ class RhythmAnalysis {
         require(samples.size == RHYTHM_FFT_SIZE) { "Expected exactly $RHYTHM_FFT_SIZE PCM samples" }
         require(sampleRateHz > 0) { "sampleRateHz must be positive" }
         check(RhythmNative.analyze(handle, samples, sampleRateHz, dtMs, out)) { "Rust rhythm analysis failed" }
-        lastRawEnergy = out[11]
         val kick = out[7] != 0f
         return RhythmFrame(
             energy = out[0],
@@ -179,9 +155,6 @@ class RhythmAnalysis {
             peakHz = out[10],
         )
     }
-
-    /** 累计色度能量（12 个半音），复用 analyze 那一趟 FFT；给 Automix 调性估计用。 */
-    fun readChroma(out: DoubleArray): Boolean = RhythmNative.chroma(handle, out)
 
     @Suppress("DEPRECATION")
     protected fun finalize() {
