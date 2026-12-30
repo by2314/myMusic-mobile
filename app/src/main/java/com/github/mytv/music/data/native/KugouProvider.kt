@@ -326,7 +326,7 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
             }
             if (info.url.isBlank()) continue
             val actual = kugouSongQuality(info)
-            if (!KUGOU_QUALITY_LADDER.atLeast(actual, quality)) {
+            if (!kugouQualitySatisfies(info, quality)) {
                 lastError = IllegalStateException("kugou returned ${actual.id} instead of ${quality.id}")
                 continue
             }
@@ -1904,18 +1904,26 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
         val sessionCookie = withKugouVipSession(cookie)
         var best: Song? = null
         var lastError: Throwable? = null
+        val resHash = song.extra["res_hash"].orEmpty().trim().lowercase(Locale.ROOT)
         for (hash in kugouCandidateHashes(song)) {
             val hashQuality = if (requestedQuality != AudioQuality.Auto) {
                 requestedQuality
             } else {
                 kugouQualityForHash(song, hash) ?: AudioQuality.High
             }
-            val attempts: List<suspend () -> Song> = listOf(
-                { fetchUrlV5(sessionCookie, song, hash, hashQuality) },
-                { fetchPrivUrlV6(sessionCookie, song, hash) },
-                { fetchSonginfoV2(sessionCookie, hash) },
-                { fetchTrackerSongInfo(sessionCookie, hash) },
-            )
+            // 超清 96kHz / 沉浸环绕声走 V5 的 viper_clear / viper_atmos；Auto 在同一 res_hash 上
+            // 按超清 → 环绕 → Hi-Res 顺序试，拿不到再退回旧接口，保证获取时先要最高档。
+            val v5Qualities = if (requestedQuality == AudioQuality.Auto && hash == resHash) {
+                listOf(AudioQuality.Ultra, AudioQuality.Spatial, AudioQuality.HiRes)
+            } else {
+                listOf(hashQuality)
+            }
+            val attempts: List<suspend () -> Song> = buildList {
+                v5Qualities.forEach { q -> add({ fetchUrlV5(sessionCookie, song, hash, q) }) }
+                add({ fetchPrivUrlV6(sessionCookie, song, hash) })
+                add({ fetchSonginfoV2(sessionCookie, hash) })
+                add({ fetchTrackerSongInfo(sessionCookie, hash) })
+            }
             for (attempt in attempts) {
                 try {
                     val info = attempt()
@@ -1923,12 +1931,13 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
                     best = kugouBestStream(listOfNotNull(best, info))
                     val actual = kugouSongQuality(info)
                     if (requestedQuality != AudioQuality.Auto &&
-                        KUGOU_QUALITY_LADDER.atLeast(actual, requestedQuality)
+                        kugouQualitySatisfies(info, requestedQuality)
                     ) {
-                        vipCache.value = actual == AudioQuality.HiRes || actual == AudioQuality.Lossless
+                        vipCache.value = actual == AudioQuality.Ultra ||
+                            actual == AudioQuality.HiRes || actual == AudioQuality.Lossless
                         return info
                     }
-                    if (actual == AudioQuality.HiRes) {
+                    if (actual == AudioQuality.Ultra || actual == AudioQuality.HiRes) {
                         vipCache.value = true
                         return info
                     }
@@ -1940,8 +1949,9 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
         }
 
         best?.let {
-            vipCache.value = kugouSongQuality(it) == AudioQuality.HiRes ||
-                kugouSongQuality(it) == AudioQuality.Lossless
+            val actual = kugouSongQuality(it)
+            vipCache.value = actual == AudioQuality.Ultra ||
+                actual == AudioQuality.HiRes || actual == AudioQuality.Lossless
             return it
         }
         vipCache.value = false
@@ -4410,6 +4420,8 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
 /** 酷狗的可选音质档，从高到低。移植自 music-lib 的 kugou/quality.go。 */
 internal val KUGOU_QUALITY_LADDER: AudioQualityLadder = AudioQualityLadder.of(
     listOf(
+        AudioQualityOption(AudioQuality.Ultra, "超清 96kHz", "flac", vip = true),
+        AudioQualityOption(AudioQuality.Spatial, "沉浸环绕声 6ch", "flac", vip = true),
         AudioQualityOption(AudioQuality.HiRes, "Hi-Res 无损", "flac", vip = true),
         AudioQualityOption(AudioQuality.Lossless, "无损音质", "flac", vip = true),
         AudioQualityOption(AudioQuality.High, "高品质 320k", "mp3", 320),
@@ -4482,7 +4494,7 @@ internal fun mergeKugouVipCookie(cookie: String, session: KugouVipSession): Stri
  * 先去重再排序，避免同一个 hash 因出现在多个字段里而被重复请求。
  */
 internal fun kugouCandidateHashes(song: Song): List<String> {
-    val inferredRank = KUGOU_QUALITY_LADDER.indexOf(kugouSongQuality(song)).takeIf { it >= 0 } ?: 3
+    val inferredRank = KUGOU_QUALITY_LADDER.indexOf(kugouSongQuality(song)).takeIf { it >= 0 } ?: 5
     val ranked = linkedMapOf<String, Int>()
     fun add(key: String, rank: Int) {
         val hash = song.extra[key].orEmpty().trim().lowercase(Locale.ROOT)
@@ -4525,6 +4537,8 @@ internal fun kugouQualityForHash(song: Song, rawHash: String): AudioQuality? {
 }
 
 internal fun kugouV5Quality(quality: AudioQuality): String = when (quality) {
+    AudioQuality.Ultra -> "viper_clear"
+    AudioQuality.Spatial -> "viper_atmos"
     AudioQuality.HiRes -> "high"
     AudioQuality.Lossless -> "flac"
     AudioQuality.High -> "320"
@@ -4532,6 +4546,22 @@ internal fun kugouV5Quality(quality: AudioQuality): String = when (quality) {
     AudioQuality.Standard -> "128"
     AudioQuality.Low -> "64"
     else -> "flac"
+}
+
+/** 请求档位是否达标：酷狗部分接口不暴露真实声道，环绕声按 1.8–3 Mbps FLAC 近似判定。 */
+internal fun kugouQualitySatisfies(info: Song, quality: AudioQuality): Boolean {
+    if (info.url.isBlank()) return false
+    val actual = kugouSongQuality(info)
+    if (actual == quality) return true
+    return when (quality) {
+        AudioQuality.HiRes -> actual == AudioQuality.Ultra
+        AudioQuality.Spatial -> {
+            val bitrate = kugouInferBitrate(info.bitrate, info.size, info.duration)
+            info.ext.equals("flac", ignoreCase = true) && bitrate in 1800..2999
+        }
+        AudioQuality.Ultra -> false
+        else -> false
+    }
 }
 
 internal fun kugouBestStream(songs: List<Song>): Song? =
@@ -4570,7 +4600,8 @@ internal fun kugouHashesForQuality(song: Song, quality: AudioQuality): List<Stri
         AudioQuality.Higher -> listOf("ogg_320_hash", "hq_hash", "res_hash", "hash")
         AudioQuality.High -> listOf("ogg_320_hash", "hq_hash", "res_hash", "file_hash", "hash")
         AudioQuality.Lossless -> listOf("sq_hash", "hash")
-        AudioQuality.HiRes -> listOf("res_hash", "sq_hash", "hash")
+        AudioQuality.HiRes, AudioQuality.Ultra -> listOf("res_hash", "sq_hash", "hash")
+        AudioQuality.Spatial -> listOf("res_hash", "hash")
         else -> return emptyList()
     }
     val seen = HashSet<String>()
@@ -4593,6 +4624,7 @@ internal fun kugouSongQuality(song: Song): AudioQuality {
     val ext = song.ext.trim().lowercase(Locale.ROOT)
     val bitrate = kugouInferBitrate(song.bitrate, song.size, song.duration)
     return when {
+        ext == "flac" && bitrate >= 3000 -> AudioQuality.Ultra
         ext == "flac" && bitrate >= 1000 -> AudioQuality.HiRes
         kugouLooksLossless(ext, bitrate) -> AudioQuality.Lossless
         bitrate >= 280 -> AudioQuality.High

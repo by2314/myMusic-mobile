@@ -203,7 +203,7 @@ class SourceResolver(
         // 已拿到可用结果后按当前最好档位决定还等多久：最高档立即返回，无损/Hi-Res 只给极短抢答窗口，
         // 不让已经能播的歌陪着慢源干等。
         fun readyGraceMs(): Long {
-            val bestRank = ready.maxOfOrNull { qualityRankOf(it.source.actualQuality) } ?: -1
+            val bestRank = ready.maxOfOrNull { sourceQualityRank(it.source) } ?: -1
             return when {
                 bestRank >= 11 -> 0L
                 bestRank >= 10 -> 350L
@@ -260,7 +260,7 @@ class SourceResolver(
         // 先看实际音质等级，再比码率与匹配度，避免码率 0 的高解析档被低档高码率流压过
         val best = ready.firstOrNull { it.source.providerId == explicitProvider }
             ?: ready.maxWithOrNull(
-                compareBy<Probe.Ready> { qualityRankOf(it.source.actualQuality) }
+                compareBy<Probe.Ready> { sourceQualityRank(it.source) }
                     .thenBy { it.source.song.bitrate }
                     .thenBy { it.source.matchScore },
             )
@@ -448,6 +448,21 @@ class SourceResolver(
             urlCache.clear()
             negativeCache.clear()
         }
+    }
+
+    /**
+     * 平台私有高档位语义不同：酷狗 Ultra/Spatial 是 96kHz/6ch 的 FLAC，不是 Lx 的 640k 有损。
+     * 无损容器里的高档按真实解析度抬到 Hi-Res/Master 级别，避免 CD 无损把它压下去。
+     */
+    private fun sourceQualityRank(source: TrackSource): Int {
+        val quality = AudioQuality.normalize(source.actualQuality)
+        if (quality == AudioQuality.Ultra || quality == AudioQuality.Spatial) {
+            val ext = source.song.ext.trim().lowercase()
+            if (ext == "flac" || ext == "wav" || ext == "ape" || ext == "alac") {
+                return if (source.song.bitrate >= 3000) 11 else 10
+            }
+        }
+        return qualityRankOf(source.actualQuality)
     }
 
     private fun qualityRankOf(quality: String): Int = when (AudioQuality.normalize(quality)) {

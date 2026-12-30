@@ -549,26 +549,29 @@ class MHubProvider : BaseNativeProvider(MHUB_INFO) {
 
     private suspend fun prepare(song: Song, quality: AudioQuality): Prepared {
         val platform = platformOf(song)
-        val key = "$platform:${song.id}"
+        // 服务端支持的音质档只有 standard/high/lossless/hires；Auto 直接请求 hires，
+        // 平台没有该档时服务端自动回退到最接近的可用档，保证获取时始终拿最高音质。
+        val wire = mhubQualityWire(quality)
+        val key = "$platform:${song.id}:$wire"
         if (song.id.isBlank()) throw IllegalArgumentException("music.op.wiki 曲目 ID 为空")
         if (quality != AudioQuality.Auto && !MHUB_QUALITY_LADDER.supports(quality)) {
             throw IllegalArgumentException("unsupported music.op.wiki audio quality: $quality")
         }
         synchronized(prepared) { prepared[key] }?.takeIf {
             System.currentTimeMillis() - it.at < PREPARED_TTL_MS &&
-                mhubPreparedMeetsQuality(it.ext, it.bitrate, quality)
+                mhubPreparedMeetsQuality(it.ext, it.bitrate, quality, it.quality)
         }?.let { return it }
 
         return prepareGate.withLock {
             synchronized(prepared) { prepared[key] }?.takeIf {
                 System.currentTimeMillis() - it.at < PREPARED_TTL_MS &&
-                    mhubPreparedMeetsQuality(it.ext, it.bitrate, quality)
+                    mhubPreparedMeetsQuality(it.ext, it.bitrate, quality, it.quality)
             }?.let { return@withLock it }
 
-            val task = createPlayback(platform, song)
+            val task = createPlayback(platform, song, wire)
             val result = awaitPlayback(task)
             synchronized(prepared) { prepared[key] = result }
-            if (!mhubPreparedMeetsQuality(result.ext, result.bitrate, quality)) {
+            if (!mhubPreparedMeetsQuality(result.ext, result.bitrate, quality, result.quality)) {
                 throw IllegalStateException("music.op.wiki 返回的音质达不到 ${quality.id}")
             }
             result
@@ -577,13 +580,13 @@ class MHubProvider : BaseNativeProvider(MHUB_INFO) {
 
     private data class TaskHandle(val statusUrl: String, val audioUrl: String)
 
-    private suspend fun createPlayback(platform: String, song: Song): TaskHandle {
+    private suspend fun createPlayback(platform: String, song: Song, quality: String): TaskHandle {
         val query = song.id
         val body = buildJsonObject {
             put("platform", platform)
             put("query", query)
             if (!query.startsWith("http")) put("selected_id", song.id)
-            put("quality", "high")
+            put("quality", quality)
             put("include_cover", false)
             if (song.name.isNotBlank()) put("title", song.name)
             if (song.artist.isNotBlank()) put("artist", song.artist)
@@ -642,11 +645,15 @@ class MHubProvider : BaseNativeProvider(MHUB_INFO) {
                         it.intOrNull ?: it.contentOrNull?.toIntOrNull()
                     } ?: 0
                     val bitrate = mhubNormalizeBitrate(rawBitrate)
+                    // 服务端已完成档位回退，响应里的 quality 就是实际拿到的档；缺失时才按格式+码率推断
+                    val served = AudioQuality.normalize(root.str("quality"))
+                        ?.takeUnless { it == AudioQuality.Auto }
+                        ?: mhubAudioQuality(ext, bitrate)
                     return Prepared(
                         url = url,
                         ext = ext,
                         bitrate = bitrate,
-                        quality = mhubAudioQuality(ext, bitrate),
+                        quality = served,
                         at = System.currentTimeMillis(),
                     )
                 }
@@ -846,11 +853,18 @@ internal val MHUB_QUALITY_LADDER: AudioQualityLadder = AudioQualityLadder.of(
 
 internal fun mhubNormalizeBitrate(bitrate: Int): Int = if (bitrate > 10_000) bitrate / 1_000 else bitrate
 
+internal fun mhubQualityWire(quality: AudioQuality): String = when (quality) {
+    AudioQuality.Auto, AudioQuality.HiRes, AudioQuality.Master -> "hires"
+    AudioQuality.Lossless -> "lossless"
+    AudioQuality.High, AudioQuality.Higher -> "high"
+    else -> "standard"
+}
+
 internal fun mhubAudioQuality(ext: String, bitrate: Int): AudioQuality? {
     val format = ext.trim().lowercase()
     val kbps = mhubNormalizeBitrate(bitrate)
     return when {
-        format == "flac" || format == "wav" -> if (kbps >= 1_000) AudioQuality.HiRes else AudioQuality.Lossless
+        format == "flac" || format == "wav" -> if (kbps >= 1_800) AudioQuality.HiRes else AudioQuality.Lossless
         kbps <= 0 -> null
         kbps >= 280 -> AudioQuality.High
         kbps >= 180 -> AudioQuality.Higher
@@ -859,9 +873,14 @@ internal fun mhubAudioQuality(ext: String, bitrate: Int): AudioQuality? {
     }
 }
 
-internal fun mhubPreparedMeetsQuality(ext: String, bitrate: Int, requested: AudioQuality): Boolean {
+internal fun mhubPreparedMeetsQuality(
+    ext: String,
+    bitrate: Int,
+    requested: AudioQuality,
+    servedQuality: AudioQuality? = null,
+): Boolean {
     if (requested == AudioQuality.Auto) return true
     if (!MHUB_QUALITY_LADDER.supports(requested)) return false
-    val actual = mhubAudioQuality(ext, bitrate) ?: return false
+    val actual = servedQuality ?: mhubAudioQuality(ext, bitrate) ?: return false
     return MHUB_QUALITY_LADDER.atLeast(actual, requested)
 }
