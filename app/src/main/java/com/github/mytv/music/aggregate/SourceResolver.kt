@@ -199,26 +199,30 @@ class SourceResolver(
         val ready = mutableListOf<Probe.Ready>()
         val completed = BooleanArray(ordered.size)
         var completedCount = 0
-        var nativeReadyAt = 0L
+        var firstReadyAt = 0L
+        // 已拿到可用结果后按当前最好档位决定还等多久：最高档立即返回，无损/Hi-Res 只给极短抢答窗口，
+        // 不让已经能播的歌陪着慢源干等。
+        fun readyGraceMs(): Long {
+            val bestRank = ready.maxOfOrNull { qualityRankOf(it.source.actualQuality) } ?: -1
+            return when {
+                bestRank >= 11 -> 0L
+                bestRank >= 10 -> 350L
+                bestRank >= 9 -> 650L
+                else -> NATIVE_RACE_GRACE_MS
+            }
+        }
         fun remainingDeadline(now: Long): Long {
+            // 用户点名的平台还没回来时不提前收口，保证切源面板选的平台优先
+            if (explicitProvider != null && ready.none { it.source.providerId == explicitProvider }) {
+                return startedAt + if (explicitProvider == LxPlatform.PROVIDER_ID) CUSTOM_TOTAL_TIMEOUT_MS else NATIVE_QUALITY_TIMEOUT_MS
+            }
+            if (firstReadyAt > 0L) return firstReadyAt + readyGraceMs()
             val nativePending = ordered.indices.any { !completed[it] && ordered[it].providerId != LxPlatform.PROVIDER_ID }
             val customPending = ordered.indices.any { !completed[it] && ordered[it].providerId == LxPlatform.PROVIDER_ID }
-            val nativeReady = nativeReadyAt > 0L
-            val deadlines = buildList {
-                if (nativePending) {
-                    add(if (nativeReady) nativeReadyAt + NATIVE_RACE_GRACE_MS else startedAt + NATIVE_QUALITY_TIMEOUT_MS)
-                }
-                if (customPending) {
-                    add(
-                        if (nativeReady && explicitProvider != LxPlatform.PROVIDER_ID) {
-                            startedAt + CUSTOM_QUALITY_WAIT_MS
-                        } else {
-                            startedAt + CUSTOM_TOTAL_TIMEOUT_MS
-                        },
-                    )
-                }
-            }
-            return deadlines.minOrNull() ?: now
+            if (!nativePending && !customPending) return now
+            // 洛雪仍在跑而原生超时：不要用原生 6 秒预算把洛雪也一起取消；洛雪是独立兜底路径
+            if (customPending) return startedAt + CUSTOM_TOTAL_TIMEOUT_MS
+            return startedAt + NATIVE_QUALITY_TIMEOUT_MS
         }
         while (completedCount < ordered.size) {
             if (explicitProvider != null && ready.any { it.source.providerId == explicitProvider }) break
@@ -233,9 +237,7 @@ class SourceResolver(
                 is Probe.Skipped -> attempts += Attempt(source, probe.reason)
                 is Probe.Ready -> {
                     ready += probe
-                    if (source.providerId != LxPlatform.PROVIDER_ID && nativeReadyAt == 0L) {
-                        nativeReadyAt = System.currentTimeMillis()
-                    }
+                    if (firstReadyAt == 0L) firstReadyAt = System.currentTimeMillis()
                 }
             }
         }
@@ -473,9 +475,7 @@ class SourceResolver(
         const val NATIVE_QUALITY_TIMEOUT_MS = 6_000L
         /** 原生已有可播结果后，最多再等其它原生/洛雪源这么久去抢更高音质。 */
         const val NATIVE_RACE_GRACE_MS = 1_200L
-        /** 「按音质」时原生已有可播地址，洛雪脚本从起跑算最多再等这么久；正常脚本几秒就回。 */
-        const val CUSTOM_QUALITY_WAIT_MS = 5_000L
-        /** 原生全部失败时给洛雪脚本的总等待上限。 */
+        /** 原生全部失败时给洛雪脚本的总等待上限；原生已有结果时按实际档位只给短抢答窗口。 */
         const val CUSTOM_TOTAL_TIMEOUT_MS = 12_000L
     }
 }

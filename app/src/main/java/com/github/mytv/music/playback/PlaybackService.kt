@@ -26,6 +26,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -383,13 +384,17 @@ class PlaybackService : MediaSessionService() {
         ).setHandleAudioBecomingNoisy(true)
             // 息屏后在线播放也要保持网络和 CPU，避免 Wi-Fi 休眠导致卡住
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            // 起播/拖进度时少攒一会儿就能出声；稳态仍留足缓冲，避免网络抖动卡顿
+            // 起播/拖进度时少攒一会儿就能出声；稳态缓冲留给网络抖动，回退保留 15 秒方便往回拖
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMsForStreaming(15_000, 50_000, 300, 800)
-                    .setBufferDurationsMsForLocalPlayback(5_000, 15_000, 200, 500)
+                    .setBufferDurationsMsForStreaming(8_000, 40_000, 120, 400)
+                    .setBufferDurationsMsForLocalPlayback(2_000, 12_000, 60, 200)
+                    .setBackBuffer(15_000, false)
+                    .setPrioritizeTimeOverSizeThresholds(true)
                     .build(),
             )
+            // 播放线程没有待处理任务时按输出缓冲半程唤醒，少占 CPU 给界面响应让路
+            .experimentalSetDynamicSchedulingEnabled(true)
             .setMediaSourceFactory(mediaSourceFactory)
         app?.let {
             builder.setRenderersFactory(
@@ -414,7 +419,16 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                updatePreloadConfiguration(created)
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                updatePreloadConfiguration(created)
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                updatePreloadConfiguration(created)
                 // 换歌后解码器还没报上新的格式，先撤掉上一首的实际音质，界面退回元数据
                 if (created === player) AudioFormatStatus.publish(null)
                 // 伴唱：人声轨按每一路正在放的歌认；升降调跟着会话播放器的当前歌归零
@@ -425,6 +439,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         })
+        updatePreloadConfiguration(created)
         // 真正在解的音频格式：只认当前出声的那一路（交叉淡化的另一路等换主时再补上）
         created.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioInputFormatChanged(
@@ -478,6 +493,25 @@ class PlaybackService : MediaSessionService() {
     private val mediaButtonStateListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshMediaButtonPreferences()
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = refreshMediaButtonPreferences()
+    }
+
+    /**
+     * 下一首已经解析出地址且可播放时，用 Media3 内置预加载提前把开头读进同一套缓存，
+     * 切到下一首时直接从已经准备好的 MediaPeriod 起播，不用重新握手/解封装。
+     * 单曲循环、队列只有一首或下一首地址还没解析时保持默认关闭，避免空白地址反复报错。
+     */
+    private fun updatePreloadConfiguration(exo: ExoPlayer) {
+        val nextIndex = exo.nextMediaItemIndex
+        val nextUri = if (nextIndex != C.INDEX_UNSET) {
+            exo.getMediaItemAt(nextIndex).localConfiguration?.uri?.toString().orEmpty()
+        } else {
+            ""
+        }
+        val enabled = exo.repeatMode != Player.REPEAT_MODE_ONE && nextIndex != C.INDEX_UNSET && nextUri.isNotBlank()
+        val wanted = if (enabled) ExoPlayer.PreloadConfiguration(PRELOAD_AHEAD_US) else ExoPlayer.PreloadConfiguration.DEFAULT
+        if (exo.preloadConfiguration.targetPreloadDurationUs != wanted.targetPreloadDurationUs) {
+            exo.preloadConfiguration = wanted
+        }
     }
 
     private fun publishActualAudio(exo: ExoPlayer, format: Format?) {
@@ -722,6 +756,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        /** 下一首预加载到 Media3 同一套缓存里的时长：够切歌直接出声即可。 */
+        const val PRELOAD_AHEAD_US = 5_000_000L
+
         private val MEDIA_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -810,6 +847,15 @@ private class RhythmRenderersFactory(
     private val crossfadeParams: CrossfadeParams,
     private val modeProvider: () -> AudioOutputMode,
 ) : DefaultRenderersFactory(context) {
+    // 仅 PCM 路径使用：按设备最小缓冲 4 倍自适应收口到 90–250ms；直通 250ms 保持默认
+    @Suppress("DEPRECATION")
+    private val audioTrackBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+        .setPcmBufferMultiplicationFactor(4)
+        .setMinPcmBufferDurationUs(90_000)
+        .setMaxPcmBufferDurationUs(250_000)
+        .setPassthroughBufferDurationUs(250_000)
+        .build()
+
     init {
         // 24/32bit/float PCM 保持高解析输出；倍速/音调走 AudioTrack 参数，浮点分支跳过 Sonic 也能生效
         setEnableAudioFloatOutput(true)
@@ -834,6 +880,9 @@ private class RhythmRenderersFactory(
             .setAudioCapabilities(passthroughCapabilities(context))
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+            // Media3 1.11 默认给 PCM 固定 500ms 的 AudioTrack 缓冲，会把输出延迟拉长；
+            // 这里按设备最小缓冲 4 倍自适应收口到 90–250ms，蓝牙等高要求设备仍保留余量，系统要求更高时再放大。
+            .setAudioTrackBufferSizeProvider(audioTrackBufferSizeProvider)
             .setAudioProcessors(processors)
             .build()
         // 高解析 PCM 的浮点输出分支不跑自定义处理器链，外面包一层补上；16bit/直通原样转发

@@ -265,7 +265,9 @@ class NetEaseProvider internal constructor(
         // 未登录不试 eapi——匿名请求只会回落到 128k，比 weapi 的 320k 差。
         if (cookie.isNotBlank()) {
             for (level in levels) {
-                val stream = runCatching { getEapiStream(cookie, songId, level) }.getOrNull() ?: continue
+                // 普通曲目公开 player/url/v1 更稳定且省一次 eapi 加密/接口往返；失败再用 eapi 探测高阶会员档
+                val stream = runCatching { getPublicStream(cookie, songId, level) }.getOrNull()
+                    ?: runCatching { getEapiStream(cookie, songId, level) }.getOrNull() ?: continue
                 val actual = neteaseActualQuality(stream.level, stream.ext, stream.bitrate)
                 if (pinned) {
                     if (!NETEASE_QUALITY_LADDER.atLeast(actual, quality)) continue
@@ -1473,6 +1475,33 @@ class NetEaseProvider internal constructor(
         }
     }
 
+    private suspend fun getPublicStream(cookie: String, songId: String, quality: String): NeteaseStream {
+        val encodeType = when (quality.lowercase(Locale.ROOT)) {
+            "lossless", "hires", "dolby", "sky", "jymaster", "jyeffect", "vivid" -> "flac"
+            else -> "mp3"
+        }
+        val url = "$DOWNLOAD_PUBLIC?ids=${URLEncoder.encode("[$songId]", "UTF-8")}" +
+            "&level=${URLEncoder.encode(quality, "UTF-8")}&encodeType=$encodeType"
+        val body = NativeHttp.get(
+            url,
+            headers = mapOf("Referer" to REFERER),
+            cookie = cookie,
+            randomIp = true,
+            userAgent = "Mozilla/5.0",
+        )
+        val item = json.decodeFromString<NeteaseDownloadResponse>(body).data.firstOrNull()
+            ?: throw IllegalStateException("public download url not found")
+        if (item.url.isBlank()) throw IllegalStateException("public download url not found")
+        return NeteaseStream(
+            url = item.url,
+            level = item.level.ifBlank { quality },
+            ext = item.type.lowercase(Locale.ROOT).ifBlank { extensionFromUrl(item.url) },
+            bitrate = item.br / 1000,
+            preview = item.preview,
+            extra = item.volumeExtra(),
+        )
+    }
+
     private suspend fun getEapiStream(cookie: String, songId: String, quality: String): NeteaseStream {
         val id = songId.toIntOrNull() ?: throw IllegalArgumentException("invalid song id: $songId")
         val header = """{"os":"pc","appver":"","osver":"","deviceId":"pyncm!","requestId":"12345678"}"""
@@ -1690,6 +1719,7 @@ class NetEaseProvider internal constructor(
         const val NETEASE_DEFAULT_ARTIST_PIC = "5639395138885805"
         const val DOWNLOAD_API = "http://music.163.com/weapi/song/enhance/player/url"
         const val DOWNLOAD_EAPI = "https://interface3.music.163.com/eapi/song/enhance/player/url/v1"
+        const val DOWNLOAD_PUBLIC = "https://music.163.com/api/song/enhance/player/url/v1"
         const val DETAIL_API = "https://music.163.com/weapi/v3/song/detail"
         const val PLAYLIST_API = "https://music.163.com/weapi/v3/playlist/detail"
         const val PLAYLIST_TRACKS_API = "https://music.163.com/api/playlist/manipulate/tracks"
