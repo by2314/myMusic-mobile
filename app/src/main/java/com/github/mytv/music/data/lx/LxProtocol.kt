@@ -93,12 +93,12 @@ internal object LxProtocol {
 
     fun preferredQualities(capability: LxCapability, requested: String = "auto"): List<String> {
         val preferred = when (requested.trim().lowercase()) {
-            "auto" -> listOf("master", "atmos_plus", "atmos", "hires", "flac24bit", "flac", "ultra", "640k", "320k", "256k", "192k", "128k")
+            "auto" -> listOf("master", "atmos_plus", "atmos", "sky", "jyeffect", "hires", "flac24bit", "flac", "sq", "ultra", "640k", "320k", "256k", "192k", "128k")
             "preview", "standard", "128", "128k", "m500", "pq" -> listOf("128k")
             "high", "320", "320k", "m800", "hq", "exhigh", "highest" -> listOf("320k")
-            "lossless", "flac", "f000" -> listOf("flac", "flac24bit")
+            "lossless", "flac", "f000", "sq" -> listOf("flac", "flac24bit", "sq")
             // 扩展档先按脚本声明的原生档位请求，取不到再顺着无损阶梯降，宁可降档也要让这首歌响
-            "hires", "hi_res", "hi-res", "24bit", "sq", "zq", "zq24" -> listOf("hires", "flac24bit", "flac", "sq")
+            "hires", "hi_res", "hi-res", "24bit", "zq", "zq24" -> listOf("hires", "flac24bit", "flac", "sq")
             "ultra", "640", "640k", "ogg", "o801" -> listOf("ultra", "hires", "flac24bit", "flac")
             "spatial", "sky", "jyeffect", "atmos", "q000", "dolby" -> listOf("atmos", "atmos_plus", "hires", "flac24bit", "flac")
             "master", "ai00", "zq32", "jymaster" -> listOf("master", "hires", "flac24bit", "flac")
@@ -108,8 +108,8 @@ internal object LxProtocol {
     }
 
     /**
-     * 单个脚本平台的尝试档位：锁的档位脚本没有就顺着降——偏好链 → 自动档链 → 脚本声明的
-     * 全部档位，一个档都没声明就交 null 让脚本自己挑。宁可降档也要让这首歌响。
+     * 单个脚本平台的尝试档位：自动档按高到低尝试脚本声明的档位；锁定档位只尝试请求档位及
+     * 可接受的高档链，不在脚本内部静默降到自动档，取不到由换源层统一回退。
      */
     fun attemptQualities(capability: LxCapability, requested: String): List<String?> {
         val normalized = requested.trim().lowercase()
@@ -132,7 +132,7 @@ internal object LxProtocol {
             bitrate = when (quality) {
                 "128k" -> 128
                 "320k" -> 320
-                "flac", "flac24bit" -> 1411
+                "flac", "flac24bit", "sq" -> 1411
                 // 标称码率，只用于展示：Hi-Res 24bit/96k、母带 24bit/192k、全景声 DD+ JOC
                 "hires" -> 4608
                 "master" -> 9216

@@ -11,7 +11,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -40,10 +39,8 @@ import com.github.mytv.music.ui.components.LocalDarkBarsRequests
 import com.github.mytv.music.ui.components.LocalKeepScreenOnRequests
 import com.github.mytv.music.ui.theme.LayoutMode
 import com.github.mytv.music.ui.theme.MyMusicTheme
-import com.github.mytv.music.ui.theme.appColorScheme
+import com.github.mytv.music.ui.theme.rememberAppThemeColors
 import com.github.mytv.music.ui.theme.effectiveDark
-import com.github.mytv.music.ui.theme.effectiveSeed
-import com.github.mytv.music.ui.theme.wallpaperSeed
 
 private data class RootThemeInput(
     val appearance: com.github.mytv.music.ui.theme.Appearance,
@@ -125,21 +122,12 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.withFrameNanos { }
                 model.startPlaybackController()
             }
-            val context = LocalContext.current
-            val wallpaperSeed = remember(context, themeInput.appearance.colorSource) {
-                if (themeInput.appearance.colorSource == com.github.mytv.music.ui.theme.ColorSource.Wallpaper) context.wallpaperSeed() else null
-            }
-            val systemDark = isSystemInDarkTheme()
-            LaunchedEffect(ready, themeInput.appearance, themeInput.coverSeed, systemDark, wallpaperSeed) {
+            val coverColor = themeInput.coverSeed.takeIf { it != 0 }?.let { androidx.compose.ui.graphics.Color(it) }
+            // 主题配色只算一次：窗口底色直接取同一份 scheme，不再在 LaunchedEffect 里重复算
+            val themeColors = rememberAppThemeColors(themeInput.appearance, coverColor)
+            LaunchedEffect(ready, themeColors.scheme) {
                 if (!ready) return@LaunchedEffect
-                val appearance = themeInput.appearance
-                val cover = themeInput.coverSeed.takeIf { it != 0 }?.let { androidx.compose.ui.graphics.Color(it) }
-                val surface = appColorScheme(
-                    seed = appearance.effectiveSeed(cover, wallpaperSeed),
-                    dark = appearance.effectiveDark(systemDark),
-                    appearance = appearance,
-                ).surface
-                window.setBackgroundDrawable(ColorDrawable(surface.toArgb()))
+                window.setBackgroundDrawable(ColorDrawable(themeColors.scheme.surface.toArgb()))
             }
             // 手动布局模式同时锁定屏幕方向；自动保持系统默认
             LaunchedEffect(themeInput.appearance.layout) {
@@ -156,7 +144,7 @@ class MainActivity : ComponentActivity() {
                 if (keepOnRequests.intValue > 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            val dark = themeInput.appearance.isDark(isSystemInDarkTheme()) ||
+            val dark = themeColors.dark ||
                 themeInput.immersiveDark ||
                 darkBars.intValue > 0
             // 配置变化后 enableEdgeToEdge 的钩子重设系统栏时会把三键导航的白色遮罩重新打开（见 [barsDark]），
@@ -168,7 +156,8 @@ class MainActivity : ComponentActivity() {
             }
             MyMusicTheme(
                 appearance = themeInput.appearance,
-                coverSeed = themeInput.coverSeed.takeIf { it != 0 }?.let { androidx.compose.ui.graphics.Color(it) },
+                coverSeed = coverColor,
+                colors = themeColors,
             ) {
                 CompositionLocalProvider(
                     LocalDarkBarsRequests provides darkBars,

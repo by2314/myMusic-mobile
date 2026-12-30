@@ -7,6 +7,7 @@ import com.github.mytv.music.data.AudioOutputMode
 import com.github.mytv.music.data.native.MHubTls
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -809,6 +810,12 @@ private class RhythmRenderersFactory(
     private val crossfadeParams: CrossfadeParams,
     private val modeProvider: () -> AudioOutputMode,
 ) : DefaultRenderersFactory(context) {
+    init {
+        // 24/32bit/float PCM 保持高解析输出；倍速/音调走 AudioTrack 参数，浮点分支跳过 Sonic 也能生效
+        setEnableAudioFloatOutput(true)
+        setEnableAudioOutputPlaybackParameters(true)
+    }
+
     override fun buildAudioSink(
         context: Context,
         enableFloatOutput: Boolean,
@@ -816,6 +823,9 @@ private class RhythmRenderersFactory(
     ): AudioSink {
         // 伴唱减人声放最前：后面的律动分析、音量和交叉淡化都看减完的声音
         val vocal = VocalMixAudioProcessor(source)
+        val tee = TeeAudioProcessor(analyzer.sink(source))
+        val audioPipeline = AudioPipelineProcessor(crossfadeParams)
+        val processors = arrayOf<AudioProcessor>(vocal, tee, audioPipeline)
         // 底层 sink 的能力里带上基础直通编码（见 passthroughCapabilities）；是否真的直通由
         // RhythmAudioSink 在格式协商时按设置和设备实时能力决定。
         // 带 Context 的 Builder 会忽略 setAudioCapabilities、自己监听 HDMI，只能用不带 Context 的版本。
@@ -824,15 +834,11 @@ private class RhythmRenderersFactory(
             .setAudioCapabilities(passthroughCapabilities(context))
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-            .setAudioProcessors(
-                arrayOf(
-                    vocal,
-                    TeeAudioProcessor(analyzer.sink(source)),
-                    AudioPipelineProcessor(crossfadeParams),
-                )
-            )
+            .setAudioProcessors(processors)
             .build()
-        return RhythmAudioSink(sink, analyzer, source, vocal, context, modeProvider)
+        // 高解析 PCM 的浮点输出分支不跑自定义处理器链，外面包一层补上；16bit/直通原样转发
+        val processed = HighResPcmAudioSink(sink, processors)
+        return RhythmAudioSink(processed, analyzer, source, vocal, context, modeProvider)
     }
 
     /**

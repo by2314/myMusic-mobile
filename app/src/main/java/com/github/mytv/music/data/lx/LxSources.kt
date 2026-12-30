@@ -223,7 +223,8 @@ object LxSources : LxPlayback {
             }
             if (resolved != null) return LxPlaybackResult(song, resolved.stream)
             lastResolveError = failure ?: IllegalStateException("${record.name}：脚本取流超时")
-            rememberResolveFailure(song.key, record.id)
+            // 锁档只拿到低档不是网络故障：不记失败缓存，否则紧随其后的 Auto 回退会被封一分钟
+            if (failure !is LxQualityMismatchException) rememberResolveFailure(song.key, record.id)
         }
         return null
     }
@@ -443,7 +444,39 @@ object LxSources : LxPlayback {
         }
     }
 
+    private class LxQualityMismatchException(message: String) : IllegalStateException(message)
+
+    private fun requestedLockedQuality(audioQuality: String): AudioQuality? {
+        val normalized = audioQuality.trim().lowercase()
+        if (normalized.isEmpty() || normalized == "auto") return null
+        return AudioQuality.normalize(normalized)
+    }
+
+    private fun lxQualityRank(quality: AudioQuality): Int = when (quality) {
+        AudioQuality.Low -> 0
+        AudioQuality.Standard -> 1
+        AudioQuality.Higher -> 2
+        AudioQuality.High -> 3
+        AudioQuality.Lossless -> 4
+        AudioQuality.HiRes -> 5
+        AudioQuality.Ultra -> 6
+        AudioQuality.Spatial -> 7
+        AudioQuality.Vivid -> 8
+        AudioQuality.Atmos -> 9
+        AudioQuality.Atmos51 -> 10
+        AudioQuality.Master -> 11
+        else -> -1
+    }
+
+    /** 锁定档位时必须拿到不低于请求档的实际流；实测覆盖了 level 时按实测档位判断。 */
+    private fun meetsLockedQuality(resolved: LxResolvedStream, requested: AudioQuality?): Boolean {
+        if (requested == null) return true
+        val actual = AudioQuality.normalize(resolved.stream.level) ?: return false
+        return lxQualityRank(actual) >= lxQualityRank(requested)
+    }
+
     suspend fun resolveFrom(record: LxSourceRecord, song: Song, audioQuality: String = "auto"): LxResolvedStream {
+        val lockedQuality = requestedLockedQuality(audioQuality)
         if (record.desktop) {
             val engine = engineFor(record)
             val url = runCatching { engine.musicUrl(song.source, audioQuality, song) }.getOrElse { error ->
@@ -451,7 +484,13 @@ object LxSources : LxPlayback {
                 if (error is CancellationException) throw error
                 throw IllegalStateException("${record.name}：${error.readableMessage()}")
             }
-            return measuredResolved(record, url, audioQuality, song.duration).resolved
+            val attempt = measuredResolved(record, url, audioQuality, song.duration)
+            if (lockedQuality != null && !meetsLockedQuality(attempt.resolved, lockedQuality)) {
+                throw LxQualityMismatchException(
+                    "${record.name}：只返回 ${attempt.resolved.stream.level}，达不到 ${lockedQuality.id}",
+                )
+            }
+            return attempt.resolved
         }
         val source = LxPlatform.sourceKey(song.source)
             ?: throw IllegalArgumentException("这个平台不能使用落雪音源")
@@ -466,8 +505,12 @@ object LxSources : LxPlayback {
             try {
                 val url = engine.musicUrl(source, quality, song)
                 val attempt = measuredResolved(record, url, quality.orEmpty(), song.duration)
-                // 要的是无损档，脚本却回了有损文件：先记下最高的一条，继续问下一档
-                if (!attempt.downgraded) return attempt.resolved
+                val accepted = if (lockedQuality != null) {
+                    meetsLockedQuality(attempt.resolved, lockedQuality)
+                } else {
+                    !attempt.downgraded
+                }
+                if (accepted) return attempt.resolved
                 if (fallback == null || attempt.resolved.stream.bitrate > fallback.resolved.stream.bitrate) {
                     fallback = attempt
                 }
@@ -478,10 +521,14 @@ object LxSources : LxPlayback {
                 if (engine.isClosed) break
             }
         }
-        val locked = audioQuality.trim().lowercase().let { it.isNotEmpty() && it != "auto" }
-        if (!locked) fallback?.let { return it.resolved }
+        if (lockedQuality == null) {
+            fallback?.let { return it.resolved }
+            throw IllegalStateException(errors.joinToString("；").take(800).ifBlank { "脚本没有返回播放地址" })
+        }
         if (fallback != null) errors += "只拿到降档地址（${fallback.resolved.stream.level}）"
-        throw IllegalStateException(errors.joinToString("；").take(800).ifBlank { "脚本没有返回播放地址" })
+        val reason = errors.joinToString("；").take(800).ifBlank { "脚本没有声明或返回 ${lockedQuality.id} 档" }
+        if (fallback != null || errors.isEmpty()) throw LxQualityMismatchException(reason)
+        throw IllegalStateException(reason)
     }
 
     private class LxAttempt(val resolved: LxResolvedStream, val downgraded: Boolean)

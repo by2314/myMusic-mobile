@@ -130,8 +130,9 @@ class MiguProvider : BaseNativeProvider(MIGU_INFO) {
         val explicit = best ?: throw IllegalStateException("migu returned no full download quality")
         for (candidate in MIGU_QUALITY_CANDIDATES) {
             if (MIGU_QUALITY_LADDER.atLeast(explicit.quality, candidate.option.value)) break
-            val rewritten = miguRewrittenToneUrl(explicit.url, candidate.tones.first()) ?: continue
-            if (!miguDirectUrlPlayable(cookie, rewritten)) continue
+            val targetTone = candidate.tones.first()
+            val rewritten = miguRewrittenToneUrl(explicit.url, targetTone) ?: continue
+            if (!miguDirectUrlPlayable(cookie, rewritten, targetTone)) continue
             return miguAudioInfo(rewritten, candidate.tones.first(), bitrate = 0, preview = false)
                 ?: continue
         }
@@ -1019,9 +1020,10 @@ class MiguProvider : BaseNativeProvider(MIGU_INFO) {
         // 接口拒了显式 VIP tone 时，同一个文件其实能靠改写 CDN 路径加到高档。
         val base = firstUsable
         if (fallbackTones && base != null) {
-            val rewritten = miguRewrittenToneUrl(base.url, candidate.tones.first())
-            if (rewritten != null && miguDirectUrlPlayable(cookie, rewritten)) {
-                miguAudioInfo(rewritten, candidate.tones.first(), bitrate = 0, preview = false)?.let { return it }
+            val targetTone = candidate.tones.first()
+            val rewritten = miguRewrittenToneUrl(base.url, targetTone)
+            if (rewritten != null && miguDirectUrlPlayable(cookie, rewritten, targetTone)) {
+                miguAudioInfo(rewritten, targetTone, bitrate = 0, preview = false)?.let { return it }
             }
         }
         val actual = firstUsable?.quality?.id ?: "none"
@@ -1083,8 +1085,9 @@ class MiguProvider : BaseNativeProvider(MIGU_INFO) {
      * 这里自己开连接而不用 [NativeHttp]：那个接口会把整个响应体读完，一首无损就是几十 MB，
      * 只为了 64 字节不值得。
      */
-    private suspend fun miguDirectUrlPlayable(cookie: String, url: String): Boolean =
+    private suspend fun miguDirectUrlPlayable(cookie: String, url: String, tone: String): Boolean =
         withContext(Dispatchers.IO) {
+            val expectedExt = MIGU_TONE_EXTENSIONS[tone.trim().uppercase(Locale.ROOT)].orEmpty()
             runCatching {
                 val connection = (java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 5_000
@@ -1101,13 +1104,22 @@ class MiguProvider : BaseNativeProvider(MIGU_INFO) {
                     val read = connection.inputStream.use { it.read(header) }
                     if (read < 4) return@runCatching false
                     val magic = String(header, 0, 4, Charsets.ISO_8859_1)
-                    magic == "fLaC" ||
-                        (magic == "RIFF" && read >= 12 &&
-                            String(header, 8, 4, Charsets.ISO_8859_1) == "WAVE") ||
-                        magic == "OggS" ||
-                        (read >= 12 && String(header, 4, 4, Charsets.ISO_8859_1) == "ftyp") ||
-                        ((header[0].toInt() and 0xff) == 0xFF && (header[1].toInt() and 0xE0) == 0xE0) ||
+                    val isFlac = magic == "fLaC"
+                    val isWav = magic == "RIFF" && read >= 12 &&
+                        String(header, 8, 4, Charsets.ISO_8859_1) == "WAVE"
+                    val isOgg = magic == "OggS"
+                    val isMp4 = read >= 12 && String(header, 4, 4, Charsets.ISO_8859_1) == "ftyp"
+                    val isMp3 = ((header[0].toInt() and 0xff) == 0xFF && (header[1].toInt() and 0xE0) == 0xE0) ||
                         (read >= 3 && String(header, 0, 3, Charsets.ISO_8859_1) == "ID3")
+                    // 改写路径 CDN 可能原样回低档文件：必须容器与目标 tone 一致，拒绝 MP3 冒充 wav/flac
+                    when (expectedExt) {
+                        "flac" -> isFlac
+                        "wav" -> isWav
+                        "mp3" -> isMp3
+                        "m4a", "mp4", "aac" -> isMp4
+                        "ogg" -> isOgg
+                        else -> isFlac || isWav || isOgg || isMp4 || isMp3
+                    }
                 } finally {
                     connection.disconnect()
                 }

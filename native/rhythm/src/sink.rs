@@ -12,6 +12,8 @@ const FFT_SIZE: usize = 2048;
 const FFT_MASK: usize = FFT_SIZE - 1;
 const PCM_16BIT: i32 = 2;
 const PCM_FLOAT: i32 = 4;
+const PCM_24BIT: i32 = 21;
+const PCM_32BIT: i32 = 22;
 
 pub struct SinkDsp {
     ring: [f32; FFT_SIZE],
@@ -54,7 +56,8 @@ impl SinkDsp {
     ) -> usize {
         let sample_bytes = match encoding {
             PCM_16BIT => 2usize,
-            PCM_FLOAT => 4usize,
+            PCM_24BIT => 3usize,
+            PCM_32BIT | PCM_FLOAT => 4usize,
             _ => return 0,
         };
         if channels == 0 {
@@ -88,15 +91,38 @@ impl SinkDsp {
                 let mut sum = 0.0f32;
                 for ch in 0..channels {
                     let at = base + ch * 2;
-                    let sample = i16::from_ne_bytes([bytes[at], bytes[at + 1]]);
+                    let sample = i16::from_le_bytes([bytes[at], bytes[at + 1]]);
                     sum += sample as f32;
                 }
                 sum * scale16
+            } else if encoding == PCM_24BIT {
+                let mut sum = 0.0f32;
+                for ch in 0..channels {
+                    let at = base + ch * 3;
+                    let value = (bytes[at] as i32)
+                        | ((bytes[at + 1] as i32) << 8)
+                        | ((bytes[at + 2] as i8 as i32) << 16);
+                    sum += value as f32 / 8388608.0;
+                }
+                sum * inv_channels
+            } else if encoding == PCM_32BIT {
+                let mut sum = 0.0f32;
+                for ch in 0..channels {
+                    let at = base + ch * 4;
+                    let sample = i32::from_le_bytes([
+                        bytes[at],
+                        bytes[at + 1],
+                        bytes[at + 2],
+                        bytes[at + 3],
+                    ]);
+                    sum += (sample as f64 / 2147483648.0) as f32;
+                }
+                sum * inv_channels
             } else {
                 let mut sum = 0.0f32;
                 for ch in 0..channels {
                     let at = base + ch * 4;
-                    let sample = f32::from_ne_bytes([
+                    let sample = f32::from_le_bytes([
                         bytes[at],
                         bytes[at + 1],
                         bytes[at + 2],
@@ -307,6 +333,24 @@ mod tests {
         }
         assert_eq!(single_offsets, collected_offsets);
         assert_eq!(single_windows, windows);
+    }
+
+    #[test]
+    fn pcm24_mix_uses_24bit_scale_and_fills_window() {
+        let hop = 4usize;
+        let frames = FFT_SIZE + 2 * hop;
+        let mut bytes = Vec::with_capacity(frames * 3);
+        for _ in 0..frames {
+            // 0.5 in signed 24-bit little-endian
+            bytes.extend_from_slice(&[0x00, 0x00, 0x40]);
+        }
+        let mut dsp = SinkDsp::new();
+        let mut offsets = [0i32; 4];
+        let emitted = dsp.push(&bytes, PCM_24BIT, 1, hop, 0, 4, &mut offsets);
+        assert_eq!(emitted, 2);
+        let window = &dsp.window_scratch()[..FFT_SIZE];
+        assert!((window[0] - 0.5).abs() < 1e-6);
+        assert!((window[FFT_SIZE - 1] - 0.5).abs() < 1e-6);
     }
 
     #[test]

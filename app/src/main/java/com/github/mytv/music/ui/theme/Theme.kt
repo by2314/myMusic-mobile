@@ -104,28 +104,42 @@ internal fun appDensity(source: Density, interfaceScale: Int, fontScale: FontSca
     return Density(source.density * scale, source.fontScale * fontScale.scale)
 }
 
+/** 一次算好的主题颜色：主界面、窗口底色与 MyMusicTheme 共用，避免重复 materialkolor 计算。 */
+data class AppThemeColors(val seed: Color, val dark: Boolean, val scheme: ColorScheme)
+
 @Composable
-fun MyMusicTheme(appearance: Appearance, coverSeed: Color?, content: @Composable () -> Unit) {
+fun rememberAppThemeColors(appearance: Appearance, coverSeed: Color?): AppThemeColors {
     val context = LocalContext.current
-    val density = LocalDensity.current
-    val scaledDensity = remember(density, appearance.interfaceScale, appearance.fontScale) {
-        appDensity(density, appearance.interfaceScale, appearance.fontScale)
-    }
     val dark = appearance.effectiveDark(isSystemInDarkTheme())
     val wallpaperSeed = remember(context, appearance.colorSource) {
         if (appearance.colorSource == ColorSource.Wallpaper) context.wallpaperSeed() else null
     }
     val seed = remember(appearance, coverSeed, wallpaperSeed) { appearance.effectiveSeed(coverSeed, wallpaperSeed) }
     val scheme = remember(seed, dark, appearance) { appColorScheme(seed, dark, appearance) }
+    return AppThemeColors(seed, dark, scheme)
+}
+
+@Composable
+fun MyMusicTheme(
+    appearance: Appearance,
+    coverSeed: Color?,
+    colors: AppThemeColors? = null,
+    content: @Composable () -> Unit,
+) {
+    val resolved = colors ?: rememberAppThemeColors(appearance, coverSeed)
+    val density = LocalDensity.current
+    val scaledDensity = remember(density, appearance.interfaceScale, appearance.fontScale) {
+        appDensity(density, appearance.interfaceScale, appearance.fontScale)
+    }
     CompositionLocalProvider(
         LocalAppearance provides appearance,
         LocalDensity provides scaledDensity,
-        LocalSeedColor provides seed,
+        LocalSeedColor provides resolved.seed,
         LocalBlurPolicy provides rememberBlurPolicy(appearance.blur),
     ) {
         ProvideAppHaptics(appearance.hapticStrength) {
             MaterialExpressiveTheme(
-                colorScheme = animated(scheme, appearance.reduceMotion),
+                colorScheme = animated(resolved.scheme, appearance.reduceMotion),
                 motionScheme = if (appearance.reduceMotion) MotionScheme.standard() else MotionScheme.expressive(),
                 typography = AppTypography,
             ) { OnSurfaceContent(content) }

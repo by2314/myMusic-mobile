@@ -1059,15 +1059,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playStatsDao.totalMsFlow(statsTodayRange.from, statsTodayRange.to),
         playStatsDao.totalMsFlow(statsWeekRange.from, statsWeekRange.to),
     ) { today, week -> StatsBrief(today, week) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, StatsBrief())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatsBrief())
 
     init {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { playStatsDao.pruneInaudible() } }
+        viewModelScope.launch(Dispatchers.IO) {
+            uiLaunched.first { it }
+            runCatching { playStatsDao.pruneInaudible() }
+        }
         // 绑定歌单的镜像曲目不再进同步文件：同步落地后发现新绑定/过期，就从平台补拉一次
         app.sync.onBoundPlaylistsStale = { refreshStaleBoundPlaylists() }
         registerQualityNetworkCallback()
         val downloadsAtStart = System.currentTimeMillis()
         viewModelScope.launch(Dispatchers.IO) {
+            uiLaunched.first { it }
             // 「下载中」只活在当前进程：上次进程被杀留下的记录永远等不到「已完成」，
             // 启动时连同半截文件一起清掉。只清本进程创建之前留下的，避免误删刚点的下载。
             runCatching {
@@ -1259,6 +1263,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            uiLaunched.first { it }
             val cutoff = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
             runCatching { aggregateDao.pruneMatches(cutoff) }
             runCatching { aggregateDao.pruneTracks(cutoff) }
@@ -7595,7 +7600,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val nativeLyrics = savedLyrics ?: try {
             // 本地歌：同名 .lrc 或匹配到的平台的歌词，由本地音乐库决定用哪份
             if (song.source == LOCAL_SOURCE) {
-                app.localLibrary.lyrics(song, settingsState.value.cookies)
+                withContext(Dispatchers.IO) { app.localLibrary.lyrics(song, settingsState.value.cookies) }
             } else {
                 app.repository.lyrics(song, cookieFor(song.source))
             }

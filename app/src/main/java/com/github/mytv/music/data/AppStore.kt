@@ -654,12 +654,12 @@ class SettingsStore(
             sodaSignerEnabled = values[sodaSignerEnabledKey] ?: true,
             thirdPartyLyrics = values[thirdPartyLyricsKey] ?: true,
             metadataFallback = values[metadataFallbackKey] ?: true,
-            aggregation = runCatching {
-                json.decodeFromString<AggregationSettings>(values[aggregationKey] ?: "")
-            }.getOrDefault(AggregationSettings()),
-            localMusic = runCatching {
-                json.decodeFromString<LocalMusicSettings>(values[localMusicKey] ?: "")
-            }.getOrDefault(LocalMusicSettings()),
+            aggregation = values[aggregationKey]?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { json.decodeFromString<AggregationSettings>(raw) }.getOrNull()
+            } ?: AggregationSettings(),
+            localMusic = values[localMusicKey]?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { json.decodeFromString<LocalMusicSettings>(raw) }.getOrNull()
+            } ?: LocalMusicSettings(),
             dynamicColor = values[dynamicColorKey] ?: false,
             reduceMotion = values[reduceMotionKey] ?: false,
             volumeNormalization = values[volumeNormalizationKey] ?: false,
@@ -817,9 +817,12 @@ class SettingsStore(
     suspend fun playbackIslandMode(value: PlaybackIslandMode) =
         context.dataStore.edit { it[playbackIslandModeKey] = value.name }
 
-    private fun floatingLyricsStylePrefs(values: Preferences) = runCatching {
-        migrateFloatingLyricsStyle(json.decodeFromString<FloatingLyricsStyle>(values[floatingLyricsStyleKey] ?: ""))
-    }.getOrDefault(FloatingLyricsStyle())
+    private fun floatingLyricsStylePrefs(values: Preferences): FloatingLyricsStyle {
+        val raw = values[floatingLyricsStyleKey]?.takeIf { it.isNotBlank() } ?: return FloatingLyricsStyle()
+        return runCatching {
+            migrateFloatingLyricsStyle(json.decodeFromString<FloatingLyricsStyle>(raw))
+        }.getOrDefault(FloatingLyricsStyle())
+    }
 
     /** 在同一次 edit 里合并样式改动，避免连续调整不同选项时互相覆盖。 */
     suspend fun floatingLyricsStyle(transform: (FloatingLyricsStyle) -> FloatingLyricsStyle) = context.dataStore.edit {
@@ -1138,19 +1141,22 @@ class SettingsStore(
     private fun lyricStagePrefs(values: Preferences) = LyricStagePrefs(
         visualizer = values[lyricVisualizerKey] ?: "classic",
         auto = LyricAutoSwitch.entries.firstOrNull { it.name == values[lyricVisualizerAutoKey] } ?: LyricAutoSwitch.Fixed,
-        tempoRules = runCatching { json.decodeFromString<List<TempoRule>>(values[lyricTempoRulesKey] ?: "") }
-            .getOrNull()?.takeIf { it.size == DefaultTempoRules.size } ?: DefaultTempoRules,
+        tempoRules = values[lyricTempoRulesKey]?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { json.decodeFromString<List<TempoRule>>(raw) }.getOrNull()
+        }?.takeIf { it.size == DefaultTempoRules.size } ?: DefaultTempoRules,
         spectrum = values[lyricSpectrumKey] ?: false,
         spectrumStyle = StageSpectrumStyle.entries.firstOrNull { it.name == values[lyricSpectrumStyleKey] } ?: StageSpectrumStyle.Flow,
         backdrop = StageBackdropStyle.entries.firstOrNull { it.name == values[lyricStageBackdropKey] } ?: StageBackdropStyle.Latent,
-        nomand = runCatching { json.decodeFromString<NomandBackdropPrefs>(values[lyricNomandKey].orEmpty()) }
-            .getOrNull()?.sanitized() ?: NomandBackdropPrefs(),
+        nomand = values[lyricNomandKey]?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { json.decodeFromString<NomandBackdropPrefs>(raw) }.getOrNull()
+        }?.sanitized() ?: NomandBackdropPrefs(),
         subline = LyricSubline.entries.firstOrNull { it.name == values[lyricSublineKey] } ?: LyricSubline.Translation,
-        pluginSettings = runCatching {
-            json.decodeFromString<Map<String, Map<String, String>>>(values[lyricPluginSettingsKey] ?: "{}")
-        }.getOrDefault(emptyMap()),
-        pins = runCatching { json.decodeFromString<Map<String, String>>(values[lyricVisualizerPinsKey] ?: "{}") }
-            .getOrDefault(emptyMap()),
+        pluginSettings = values[lyricPluginSettingsKey]?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { json.decodeFromString<Map<String, Map<String, String>>>(raw) }.getOrNull()
+        }.orEmpty(),
+        pins = values[lyricVisualizerPinsKey]?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrNull()
+        }.orEmpty(),
         hintSeen = values[lyricHintSeenKey] ?: false,
         randomPool = decodeStringSet(values[lyricRandomPoolKey]),
         recentColors = decodeStringList(values[lyricRecentColorsKey]).take(RECENT_COLORS_LIMIT),
@@ -1272,8 +1278,10 @@ class SettingsStore(
     private fun favoriteSyncPreferences(raw: String?): Map<String, FavoriteSyncPreference> =
         runCatching { json.decodeFromString<Map<String, FavoriteSyncPreference>>(raw ?: "{}") }.getOrDefault(emptyMap())
 
-    private fun aiSettingsPreferences(raw: String?): AiSettings =
-        runCatching { json.decodeFromString<AiSettings>(raw ?: "") }.getOrDefault(AiSettings())
+    private fun aiSettingsPreferences(raw: String?): AiSettings {
+        if (raw.isNullOrBlank()) return AiSettings()
+        return runCatching { json.decodeFromString<AiSettings>(raw) }.getOrDefault(AiSettings())
+    }
 
     private fun aiSearchRoot(raw: String?): JsonObject? =
         raw?.takeIf { it.isNotBlank() }
@@ -2122,6 +2130,8 @@ data class TrackOverrideEntity(
 interface MusicDao {
     @Query("SELECT * FROM saved_songs WHERE bucket = :bucket ORDER BY updatedAt DESC")
     fun songs(bucket: String): Flow<List<SavedSong>>
+    @Query("SELECT COUNT(*) FROM saved_songs WHERE bucket = :bucket")
+    fun songCount(bucket: String): Flow<Int>
     @Query("SELECT * FROM saved_songs WHERE bucket = :bucket ORDER BY updatedAt DESC")
     suspend fun songsOnce(bucket: String): List<SavedSong>
     @Query("SELECT * FROM saved_songs WHERE bucket = :bucket AND key = :key")

@@ -373,6 +373,9 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
         val cacheKey = NativeCrypto.md5Hex(cookie)
         availableQualityCache[cacheKey]?.let { return it }
         val probeSongs = buildList {
+            // 固定探测曲各档齐全，优先用它；搜索曲只作为固定曲没结果时的兜底，
+            // 避免搜索前几首恰好只有低档就把缺高档的能力表缓存下来。
+            add(KUGOU_QUALITY_PROBE_SONG)
             val searched = try {
                 searchSongs(cookie, KUGOU_QUALITY_PROBE_KEYWORD)
             } catch (error: Exception) {
@@ -380,7 +383,6 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
                 emptyList()
             }
             addAll(searched.take(3))
-            add(KUGOU_QUALITY_PROBE_SONG)
         }
         var result: List<AudioQualityOption> = emptyList()
         for (song in probeSongs) {

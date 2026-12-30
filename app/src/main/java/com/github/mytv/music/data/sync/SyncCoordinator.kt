@@ -190,14 +190,14 @@ class SyncCoordinator(
     }
 
     init {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             combine(
                 syncDao.accounts(),
                 syncDao.conflicts(),
                 libraryDao.playlists(),
                 libraryDao.entryCounts(),
-                combine(musicDao.songs("favorite"), settings.state) { favorites, current ->
-                    favorites.size to current.cookies.count { cookie -> cookie.value.isNotBlank() }
+                combine(musicDao.songCount("favorite"), settings.state) { favorites, current ->
+                    favorites to current.cookies.count { cookie -> cookie.value.isNotBlank() }
                 },
             ) { accounts, conflicts, playlists, counts, extras ->
                 Derived(
@@ -231,7 +231,7 @@ class SyncCoordinator(
                 }
             }
         }
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             webDavAccounts.info.collect { info -> _state.update { it.copy(webDav = info) } }
         }
     }

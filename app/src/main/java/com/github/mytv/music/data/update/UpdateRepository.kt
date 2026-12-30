@@ -146,14 +146,8 @@ class UpdateRepository(
     @Volatile
     private var installFallbackPending = false
 
-    init {
-        val info = currentPackageInfo()
-        _state.value = UpdateUiState(
-            currentVersionName = info?.name.orEmpty(),
-            currentVersionCode = info?.code ?: 0L,
-            silentInstallExpected = UpdateInstallPolicy.silentInstallExpected(context),
-        )
-    }
+    // 构造保持零成本：版本号/安装来源查询是 PackageManager binder，不能放在首帧主线程；
+    // 由 check()（IO）首次填充，界面在检查完成前短暂显示默认版本号。
 
     private data class CurrentVersion(val name: String, val code: Long)
 
@@ -164,12 +158,24 @@ class UpdateRepository(
     }.getOrNull()
 
     suspend fun check(manual: Boolean): Boolean = withContext(Dispatchers.IO) {
-        _state.update { it.copy(phase = UpdatePhase.Checking, phaseLabel = "正在检查更新", error = "", permissionRequired = false) }
+        val loaded = currentPackageInfo()
+        val silentExpected = UpdateInstallPolicy.silentInstallExpected(context)
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.Checking,
+                phaseLabel = "正在检查更新",
+                error = "",
+                permissionRequired = false,
+                currentVersionName = loaded?.name ?: it.currentVersionName,
+                currentVersionCode = loaded?.code ?: it.currentVersionCode,
+                silentInstallExpected = silentExpected,
+            )
+        }
         try {
             val manifest = fetchManifest(manifestMirrorOrder())
                 ?: throw IOException("检查更新失败：所有线路均不可用")
             settings.lastUpdateCheck(System.currentTimeMillis())
-            val current = currentPackageInfo() ?: throw IOException("无法读取当前版本")
+            val current = loaded ?: throw IOException("无法读取当前版本")
             if (manifest.versionCode <= current.code) {
                 _state.update {
                     it.copy(

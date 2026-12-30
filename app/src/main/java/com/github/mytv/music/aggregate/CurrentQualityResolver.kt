@@ -120,7 +120,10 @@ class CurrentQualityResolver(
         allowPreview: Boolean,
     ): List<ResolvedStreamOption> {
         val startedAt = clock()
-        val candidates = withTimeoutOrNull(timeoutMs) {
+        // 能力探测与逐档试流分开预算：探测最多占四成/3.5 秒，必须给试流留出足够时间，
+        // 否则首次打开面板时探测吃满 8 秒，列表只剩默认档。
+        val probeBudget = minOf(3_500L, (timeoutMs * 2 / 5).coerceAtLeast(1L))
+        val candidates = withTimeoutOrNull(probeBudget) {
             runCatching { candidateOptions(track, source) }.getOrElse { error ->
                 if (error is CancellationException) throw error
                 emptyList()
@@ -230,7 +233,8 @@ class CurrentQualityResolver(
             null
         }
         val actual = measured?.measurementQuality(claimed) ?: claimed
-        if (ladder?.atLeast(actual, candidate.value) == false) return null
+        // actual 不在候选阶梯里（平台返回了候选表外更高档）时无法判断降档，不应当成不达标丢弃
+        if (ladder != null && ladder.supports(actual) && !ladder.atLeast(actual, candidate.value)) return null
         val label = if (actual == candidate.value) candidate.label else actual.displayLabel
         val resolvedStream = measured?.let {
             stream.copy(

@@ -34,6 +34,8 @@ class AudioPipelineProcessor(private val params: CrossfadeParams) : BaseAudioPro
             return AudioProcessor.AudioFormat.NOT_SET
         }
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_24BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_32BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) {
             return AudioProcessor.AudioFormat.NOT_SET

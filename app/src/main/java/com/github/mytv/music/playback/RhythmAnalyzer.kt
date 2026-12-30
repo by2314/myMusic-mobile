@@ -233,7 +233,8 @@ class RhythmAnalyzer {
             if (sampleRateHz <= 0 || channelCount <= 0) return
             val bytesPerSample = when (encoding) {
                 C.ENCODING_PCM_16BIT -> 2
-                C.ENCODING_PCM_FLOAT -> 4
+                C.ENCODING_PCM_24BIT -> 3
+                C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
                 else -> return
             }
             val frameBytes = bytesPerSample * channelCount

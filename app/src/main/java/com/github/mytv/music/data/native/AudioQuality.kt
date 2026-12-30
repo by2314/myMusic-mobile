@@ -71,8 +71,8 @@ enum class AudioQuality(val id: String) {
             "standard", "128", "128k", "m500", "pq" -> Standard
             "higher", "192", "192k", "medium" -> Higher
             "high", "320", "320k", "m800", "hq", "exhigh", "highest" -> High
-            "lossless", "flac", "f000" -> Lossless
-            "hires", "hi_res", "hi-res", "24bit", "flac24bit", "sq", "zq", "zq24" -> HiRes
+            "lossless", "flac", "f000", "sq" -> Lossless
+            "hires", "hi_res", "hi-res", "24bit", "flac24bit", "zq", "zq24" -> HiRes
             "ultra", "640", "640k", "ogg", "o801" -> Ultra
             "spatial", "sky", "jyeffect" -> Spatial
             "vivid" -> Vivid

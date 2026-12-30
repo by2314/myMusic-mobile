@@ -176,14 +176,14 @@ private sealed interface PendingNav {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MyMusicApp(model: MusicViewModel) {
-    val state by model.state.collectAsState()
     // DataStore 第一帧没到之前整个外壳都不组合：启动页、主题、外观都要等设置落地，
-    // 不然冷启动会先按默认值画一帧再跳走
+    // 不然冷启动会先按默认值画一帧再跳走；ready 前也不订阅整份 MusicUiState
     val ready by model.settingsReady.collectAsState()
     if (!ready) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         return
     }
+    val state by model.state.collectAsState()
     val favoritesState = model.favorites.collectAsState()
     val favorites by favoritesState
     val search by model.searchState.collectAsState()
@@ -198,7 +198,6 @@ fun MyMusicApp(model: MusicViewModel) {
     val aiClassifying by model.aiClassifying.collectAsState()
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext as com.github.mytv.music.MyMusicApp }
-    val harnessStore = remember(appContext) { appContext.harnessStore }
     // 冷启动异步取一次并写“已提示”标记；报告保留在本机，关于页仍可查看。
     var startupCrash by remember { mutableStateOf<CrashReport?>(null) }
     LaunchedEffect(context) {
@@ -396,15 +395,17 @@ fun MyMusicApp(model: MusicViewModel) {
     LaunchedEffect(route, window.isPhone) {
         if (route == null) return@LaunchedEffect
         val currentRoute = route
+        val owner = nav.currentBackStack.value.asReversed().firstNotNullOfOrNull { tabOf(it.destination.route, window.isPhone) }
+        if (owner != null) selectedTab = owner
+        // 选中态先更新，浏览记录异步写盘，不让 SharedPreferences/JSON 解析挡住切页
         withContext(Dispatchers.IO) {
+            val harnessStore = appContext.harnessStore
             if (harnessStore.settings.value.permissions.browseRecordTitles) {
                 harnessStore.recordBrowse(com.github.mytv.music.harness.harnessBrowseLabel(currentRoute))
             } else {
                 harnessStore.recordBrowse(currentRoute)
             }
         }
-        val owner = nav.currentBackStack.value.asReversed().firstNotNullOfOrNull { tabOf(it.destination.route, window.isPhone) }
-        if (owner != null) selectedTab = owner
     }
 
     // 每次回到前台都通知一次：从“安装未知来源”设置页授权返回后要靠它继续安装

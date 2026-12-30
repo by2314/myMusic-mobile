@@ -15,6 +15,40 @@ use crate::gain::{kotlin_round, GainDsp};
 #[cfg(test)]
 const PCM_16BIT: i32 = 2;
 const PCM_FLOAT: i32 = 4;
+const PCM_24BIT: i32 = 21;
+const PCM_32BIT: i32 = 22;
+
+fn read_extended_sample(input: &[u8], offset: usize, encoding: i32) -> f32 {
+    if encoding == PCM_24BIT {
+        let b0 = input[offset] as i32;
+        let b1 = input[offset + 1] as i32;
+        let b2 = input[offset + 2] as i8 as i32;
+        (((b2 << 16) | (b1 << 8) | b0) as f64 / 8388608.0) as f32
+    } else {
+        let value = i32::from_le_bytes([
+            input[offset], input[offset + 1], input[offset + 2], input[offset + 3],
+        ]);
+        (value as f64 / 2147483648.0) as f32
+    }
+}
+
+fn write_extended_sample(output: &mut [u8], offset: usize, encoding: i32, value: f32) {
+    let v = (value.clamp(-1.0, 1.0) as f64).max(-1.0);
+    if encoding == PCM_24BIT {
+        let out = (v * 8388608.0).round() as i64;
+        let out = out.clamp(-8388608, 8388607) as i32;
+        let bytes = [
+            (out & 0xff) as u8,
+            ((out >> 8) & 0xff) as u8,
+            ((out >> 16) & 0xff) as u8,
+        ];
+        output[offset..offset + 3].copy_from_slice(&bytes);
+    } else {
+        let out = (v * 2147483648.0).round() as i64;
+        let out = out.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+        output[offset..offset + 4].copy_from_slice(&out.to_le_bytes());
+    }
+}
 const ECHO_FEEDBACK: f32 = 0.35;
 const ECHO_MS: f32 = 300.0;
 const BIQUAD_Q: f64 = 0.70710678;
@@ -192,12 +226,31 @@ impl PipelineDsp {
             || self.high_hz != 0.0;
 
         let len = input.len().min(output.len());
-        let bytes_per_sample = if encoding == PCM_FLOAT { 4 } else { 2 };
+        let bytes_per_sample = match encoding {
+            PCM_FLOAT | PCM_32BIT => 4,
+            PCM_24BIT => 3,
+            _ => 2,
+        };
         let frame_bytes = self.channels * bytes_per_sample;
         let frames = len / frame_bytes;
         let sample_count = frames * self.channels;
 
         if !crossfade_active {
+            if encoding == PCM_24BIT || encoding == PCM_32BIT {
+                for index in 0..sample_count {
+                    let offset = index * bytes_per_sample;
+                    let sample = read_extended_sample(input, offset, encoding);
+                    let value = if fallback {
+                        let gain = self.gain.fallback_gain(sample, player_volume);
+                        (sample * gain).clamp(-1.0, 1.0)
+                    } else {
+                        let gain = self.gain.static_gain_next(target_gain);
+                        (sample * gain).clamp(-1.0, 1.0)
+                    };
+                    write_extended_sample(output, offset, encoding, value);
+                }
+                return;
+            }
             // 交叉淡化直通时直接写增益结果，避免多余的中间量化（与原两级处理器一致）。
             for index in 0..sample_count {
                 let offset = index * bytes_per_sample;
@@ -247,6 +300,15 @@ impl PipelineDsp {
                         let gain = self.gain.static_gain_next(target_gain);
                         (sample * gain).clamp(-1.0, 1.0)
                     }
+                } else if encoding == PCM_24BIT || encoding == PCM_32BIT {
+                    let sample = read_extended_sample(input, offset, encoding);
+                    if fallback {
+                        let gain = self.gain.fallback_gain(sample, player_volume);
+                        (sample * gain).clamp(-1.0, 1.0)
+                    } else {
+                        let gain = self.gain.static_gain_next(target_gain);
+                        (sample * gain).clamp(-1.0, 1.0)
+                    }
                 } else {
                     let sample = i16::from_le_bytes([input[offset], input[offset + 1]]) as i32;
                     let gain_value = if fallback {
@@ -271,6 +333,8 @@ impl PipelineDsp {
                 }
                 if encoding == PCM_FLOAT {
                     output[offset..offset + 4].copy_from_slice(&value.clamp(-1.0, 1.0).to_le_bytes());
+                } else if encoding == PCM_24BIT || encoding == PCM_32BIT {
+                    write_extended_sample(output, offset, encoding, value);
                 } else {
                     let out = (value.clamp(-1.0, 1.0) * 32767.0) as i32;
                     let out = out.clamp(-32768, 32767) as i16;
@@ -520,6 +584,26 @@ mod tests {
         let mut out = vec![0u8; input.len()];
         dsp.process(&input, &mut out, 1.0, false, 1.0, PCM_FLOAT, 0.0, 0.0, 0.0);
         assert_eq!(out, input);
+    }
+
+    #[test]
+    fn pcm24_bypass_is_bit_exact_and_pcm32_is_bounded() {
+        let mut dsp = PipelineDsp::new(48_000, 2, 1.0);
+        let samples = [1i32, -1, 8_388_607, -8_388_608, 123_456, -654_321];
+        let input: Vec<u8> = samples
+            .iter()
+            .flat_map(|v| [(v & 0xff) as u8, ((v >> 8) & 0xff) as u8, ((v >> 16) & 0xff) as u8])
+            .collect();
+        let mut out = vec![0u8; input.len()];
+        dsp.process(&input, &mut out, 1.0, false, 1.0, PCM_24BIT, 0.0, 0.0, 0.0);
+        assert_eq!(out, input);
+
+        let samples32 = [0i32, i32::MAX, i32::MIN, 123_456_789, -987_654_321];
+        let input32: Vec<u8> = samples32.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut out32 = vec![0u8; input32.len()];
+        dsp.process(&input32, &mut out32, 0.5, false, 1.0, PCM_32BIT, 0.0, 0.0, 0.0);
+        assert_eq!(out32.len(), input32.len());
+        assert!(out32.iter().any(|b| *b != 0));
     }
 
     #[test]

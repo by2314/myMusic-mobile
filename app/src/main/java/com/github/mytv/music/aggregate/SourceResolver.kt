@@ -453,13 +453,13 @@ class SourceResolver(
         AudioQuality.Standard -> 1
         AudioQuality.Higher -> 2
         AudioQuality.High -> 3
-        AudioQuality.Lossless -> 4
-        AudioQuality.HiRes -> 5
-        AudioQuality.Ultra -> 6
-        AudioQuality.Spatial -> 7
-        AudioQuality.Vivid -> 8
-        AudioQuality.Atmos -> 9
-        AudioQuality.Atmos51 -> 10
+        AudioQuality.Ultra -> 4
+        AudioQuality.Spatial -> 5
+        AudioQuality.Vivid -> 6
+        AudioQuality.Atmos -> 7
+        AudioQuality.Atmos51 -> 8
+        AudioQuality.Lossless -> 9
+        AudioQuality.HiRes -> 10
         AudioQuality.Master -> 11
         else -> -1
     }

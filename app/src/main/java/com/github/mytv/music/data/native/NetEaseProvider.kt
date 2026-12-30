@@ -1535,17 +1535,15 @@ class NetEaseProvider internal constructor(
     }
 
     /**
-     * 自动档从账号实际可用的最高档（探测缓存）往下探；没探测过就按全档位从高到低，
-     * 不再被歌曲元数据里的 level 截断上限——VIP 曲元数据标 exhigh 也能拿到无损/母带。
+     * 自动档从账号实际可用的最高档往下探；没探测过就按全档位从高到低。
+     * 注意返回的是「最高档及其以下完整后缀」，不是只请求最高单档：单曲可能缺某一档，
+     * 只试最高档会直接掉到 weapi 320k，跳过无损/Hi-Res；也不受歌曲元数据 level 截断。
      */
     private fun preferredLevels(cookie: String): List<String> {
-        val accountMax = availableQualityCache[cookie]
-            ?.firstOrNull()
-            ?.value
-            ?.let(::neteaseLevelsForQuality)
-            .orEmpty()
-            .filter { it in NETEASE_LEVEL_ORDER }
-        return accountMax.ifEmpty { NETEASE_LEVEL_ORDER }
+        val max = availableQualityCache[cookie]?.firstOrNull()?.value ?: return NETEASE_LEVEL_ORDER
+        val topLevels = neteaseLevelsForQuality(max)
+        val start = NETEASE_LEVEL_ORDER.indexOfFirst { it in topLevels }
+        return if (start > 0) NETEASE_LEVEL_ORDER.subList(start, NETEASE_LEVEL_ORDER.size) else NETEASE_LEVEL_ORDER
     }
 
     /** 分享文本里夹带链接时，取其中第一个链接；否则返回原链接。 */
@@ -1747,7 +1745,7 @@ internal fun neteaseAlbumType(type: String, subType: String): String {
 }
 
 /** 取流档位从高到低：母带 > 沉浸环绕 > 高清环绕 > Hi-Res > 无损 > 极高。 */
-internal val NETEASE_LEVEL_ORDER =listOf("jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh")
+internal val NETEASE_LEVEL_ORDER = listOf("jymaster", "sky", "jyeffect", "vivid", "dolby", "hires", "lossless", "exhigh")
 
 /** 探测账号音质权限用的固定曲目与关键词。 */
 private const val NETEASE_QUALITY_PROBE_SONG_ID = "496869422"

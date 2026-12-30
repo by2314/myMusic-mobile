@@ -148,11 +148,20 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         if (quality == AudioQuality.Auto) findCachedFile(trackId, workDir)?.let {
             // 文件名末段是播放信息里的原始码率（bps）；旧版本存下的 Song.bitrate 可能也是 bps，不能照搬
             val cachedBitrate = it.nameWithoutExtension.substringAfterLast('-').toIntOrNull()?.takeIf { br -> br > 0 }
-            AppLog.d(TAG, "取流命中本地缓存 track=$trackId 文件=${it.name}")
+            val ext = it.extension.lowercase()
+            val bitrate = cachedBitrate?.let(::normalizeSodaBitrate) ?: song.bitrate
+            // 命中缓存也要带实际档位，否则 Auto 按实际音质选源时会把它当成未知档压到最后
+            val level = if (bitrate > 0 || ext.isNotBlank()) {
+                inferAudioQuality("", ext, bitrate, emptyMap()).id
+            } else {
+                ""
+            }
+            AppLog.d(TAG, "取流命中本地缓存 track=$trackId 文件=${it.name} 档位=$level")
             return PlayableStream(
                 Uri.fromFile(it).toString(),
-                ext = it.extension.lowercase(),
-                bitrate = cachedBitrate?.let(::normalizeSodaBitrate) ?: song.bitrate,
+                ext = ext,
+                bitrate = bitrate,
+                level = level,
             )
         }
         val startedAt = System.currentTimeMillis()
@@ -1292,7 +1301,9 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
             if (error is SodaLoginExpiredException) throw error
             // 抓流失败时，若歌曲里缓存的地址正好是请求的档位就直接用
             val cached = cachedDownloadInfo(song)
-            if (cached != null && sodaDownloadInfoQuality(cached) == quality) return cached
+            if (cached != null && SODA_QUALITY_LADDER.atLeast(sodaDownloadInfoQuality(cached), quality)) {
+                return cached
+            }
             throw error
         }
         if (quality == AudioQuality.Auto) {
@@ -1315,7 +1326,7 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
             return emptyList()
         }
         val options = SODA_QUALITY_CANDIDATES.filter { candidate ->
-            streams.any { sodaDownloadInfoQuality(it) == candidate.value }
+            streams.any { SODA_QUALITY_LADDER.atLeast(sodaDownloadInfoQuality(it), candidate.value) }
         }
         availableQualityCache[cookie] = options
         return options
@@ -1503,7 +1514,7 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
     private fun selectSodaQualityStream(streams: List<DownloadInfo>, quality: AudioQuality): DownloadInfo? {
         var best: DownloadInfo? = null
         for (info in streams) {
-            if (sodaDownloadInfoQuality(info) != quality) continue
+            if (!SODA_QUALITY_LADDER.atLeast(sodaDownloadInfoQuality(info), quality)) continue
             val current = best
             if (current == null) {
                 best = info

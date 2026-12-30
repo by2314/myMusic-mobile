@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.roundToInt
 
 /**
  * 伴唱：处理链最前面一级。v 是人声比例（1 原唱、0.3 导唱、0 伴奏）。
@@ -35,7 +36,9 @@ import kotlin.math.exp
 internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProcessor() {
     private var channels = 0
     private var rate = 0
-    private var floatPcm = false
+    private var encoding = C.ENCODING_PCM_16BIT
+    private val bytesPerSample: Int
+        get() = pcmBytes(encoding)
 
     // 当前生效的格式；configure 只登记，flush 时才换（见 onConfigure）
     private var applied = AudioProcessor.AudioFormat.NOT_SET
@@ -90,6 +93,7 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
 
     private var out = FloatArray(0)
     private var pcmOut = ShortArray(0)
+    private var pcm32Out = IntArray(0)
     private var outCount = 0
 
     // 这一块输出第一帧对应的输入帧序号（算歌曲时间交给串音参考）
@@ -128,7 +132,11 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
      */
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val encoding = inputAudioFormat.encoding
-        if (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) {
+        if (encoding != C.ENCODING_PCM_16BIT &&
+            encoding != C.ENCODING_PCM_24BIT &&
+            encoding != C.ENCODING_PCM_32BIT &&
+            encoding != C.ENCODING_PCM_FLOAT
+        ) {
             throw UnhandledAudioFormatException(inputAudioFormat)
         }
         return inputAudioFormat
@@ -142,7 +150,7 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         applied = format
         channels = format.channelCount
         rate = format.sampleRate
-        floatPcm = format.encoding == C.ENCODING_PCM_FLOAT
+        encoding = format.encoding
         n = CenterExtractor.frameSize(rate)
         hop = n / 2
         extractor = CenterExtractor(n, rate)
@@ -163,7 +171,7 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        val bytesPerFrame = channels * if (floatPcm) 4 else 2
+        val bytesPerFrame = channels * bytesPerSample
         val frames = inputBuffer.remaining() / bytesPerFrame
         if (frames == 0) return
         syncAnchor()
@@ -199,24 +207,51 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         val startPos = inputBuffer.position()
         inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         // 按编码和声道数外提分支，用顺序视图一次读完，循环里不再逐样本判断和走 ByteBuffer 元素 API
-        if (floatPcm) {
-            val input = inputBuffer.asFloatBuffer()
-            if (channels == 2) {
-                for (i in 0 until frames) pushSample(input.get(), input.get())
-            } else {
-                for (i in 0 until frames) {
-                    val l = input.get()
-                    pushSample(l, l)
+        when (encoding) {
+            C.ENCODING_PCM_FLOAT -> {
+                val input = inputBuffer.asFloatBuffer()
+                if (channels == 2) {
+                    for (i in 0 until frames) pushSample(input.get(), input.get())
+                } else {
+                    for (i in 0 until frames) {
+                        val l = input.get()
+                        pushSample(l, l)
+                    }
                 }
             }
-        } else {
-            val input = inputBuffer.asShortBuffer()
-            if (channels == 2) {
-                for (i in 0 until frames) pushSample(input.get() / 32768f, input.get() / 32768f)
-            } else {
-                for (i in 0 until frames) {
-                    val l = input.get() / 32768f
-                    pushSample(l, l)
+            C.ENCODING_PCM_24BIT -> {
+                if (channels == 2) {
+                    for (i in 0 until frames) {
+                        val at = startPos + i * 6
+                        pushSample(readPcm24(inputBuffer, at), readPcm24(inputBuffer, at + 3))
+                    }
+                } else {
+                    for (i in 0 until frames) {
+                        val l = readPcm24(inputBuffer, startPos + i * 3)
+                        pushSample(l, l)
+                    }
+                }
+            }
+            C.ENCODING_PCM_32BIT -> {
+                val input = inputBuffer.asIntBuffer()
+                if (channels == 2) {
+                    for (i in 0 until frames) pushSample(input.get() / 2147483648f, input.get() / 2147483648f)
+                } else {
+                    for (i in 0 until frames) {
+                        val l = input.get() / 2147483648f
+                        pushSample(l, l)
+                    }
+                }
+            }
+            else -> {
+                val input = inputBuffer.asShortBuffer()
+                if (channels == 2) {
+                    for (i in 0 until frames) pushSample(input.get() / 32768f, input.get() / 32768f)
+                } else {
+                    for (i in 0 until frames) {
+                        val l = input.get() / 32768f
+                        pushSample(l, l)
+                    }
                 }
             }
         }
@@ -505,28 +540,55 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
     private fun writeOutput() {
         val frames = outCount
         val samples = frames * channels
-        val bytes = samples * if (floatPcm) 4 else 2
+        val bytes = samples * bytesPerSample
         val output = replaceOutputBuffer(bytes)
         output.order(ByteOrder.LITTLE_ENDIAN)
-        if (floatPcm) {
-            val floats = output.asFloatBuffer()
-            if (channels == 2) {
-                floats.put(out, 0, frames * 2)
-            } else {
-                for (i in 0 until frames) floats.put(out[i * 2])
-            }
-        } else {
-            if (pcmOut.size < samples) pcmOut = ShortArray(samples)
-            if (channels == 2) {
-                for (i in 0 until frames) {
-                    val j = i * 2
-                    pcmOut[j] = toPcm16(out[j])
-                    pcmOut[j + 1] = toPcm16(out[j + 1])
+        when (encoding) {
+            C.ENCODING_PCM_FLOAT -> {
+                val floats = output.asFloatBuffer()
+                if (channels == 2) {
+                    floats.put(out, 0, frames * 2)
+                } else {
+                    for (i in 0 until frames) floats.put(out[i * 2])
                 }
-            } else {
-                for (i in 0 until frames) pcmOut[i] = toPcm16(out[i * 2])
             }
-            output.asShortBuffer().put(pcmOut, 0, samples)
+            C.ENCODING_PCM_24BIT -> {
+                if (channels == 2) {
+                    for (i in 0 until frames) {
+                        val j = i * 2
+                        putPcm24(output, out[j])
+                        putPcm24(output, out[j + 1])
+                    }
+                } else {
+                    for (i in 0 until frames) putPcm24(output, out[i * 2])
+                }
+            }
+            C.ENCODING_PCM_32BIT -> {
+                if (pcm32Out.size < samples) pcm32Out = IntArray(samples)
+                if (channels == 2) {
+                    for (i in 0 until frames) {
+                        val j = i * 2
+                        pcm32Out[j] = toPcm32(out[j])
+                        pcm32Out[j + 1] = toPcm32(out[j + 1])
+                    }
+                } else {
+                    for (i in 0 until frames) pcm32Out[i] = toPcm32(out[i * 2])
+                }
+                output.asIntBuffer().put(pcm32Out, 0, samples)
+            }
+            else -> {
+                if (pcmOut.size < samples) pcmOut = ShortArray(samples)
+                if (channels == 2) {
+                    for (i in 0 until frames) {
+                        val j = i * 2
+                        pcmOut[j] = toPcm16(out[j])
+                        pcmOut[j + 1] = toPcm16(out[j + 1])
+                    }
+                } else {
+                    for (i in 0 until frames) pcmOut[i] = toPcm16(out[i * 2])
+                }
+                output.asShortBuffer().put(pcmOut, 0, samples)
+            }
         }
         output.position(bytes)
         output.flip()
@@ -536,8 +598,33 @@ internal class VocalMixAudioProcessor(private val source: Int) : BaseAudioProces
         }
     }
 
+    private fun readPcm24(buffer: ByteBuffer, offset: Int): Float {
+        val b0 = buffer.get(offset).toInt() and 0xff
+        val b1 = buffer.get(offset + 1).toInt() and 0xff
+        val b2 = buffer.get(offset + 2).toInt()
+        val value = (b2 shl 16) or (b1 shl 8) or b0
+        return value / 8388608f
+    }
+
+    private fun putPcm24(buffer: ByteBuffer, value: Float) {
+        val v = (value.coerceIn(-1f, 1f) * 8388608f).roundToInt().coerceIn(-8388608, 8388607)
+        buffer.put((v and 0xff).toByte())
+        buffer.put(((v shr 8) and 0xff).toByte())
+        buffer.put(((v shr 16) and 0xff).toByte())
+    }
+
     private fun toPcm16(value: Float): Short =
         (value * 32768f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+
+    private fun toPcm32(value: Float): Int =
+        Math.round(value.coerceIn(-1f, 1f) * 2147483648.0)
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
+    private fun pcmBytes(encoding: Int): Int = when (encoding) {
+        C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_32BIT -> 4
+        C.ENCODING_PCM_24BIT -> 3
+        else -> 2
+    }
 
     internal companion object {
         const val FADE_SECONDS = 0.008f
