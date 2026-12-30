@@ -7,9 +7,9 @@ import com.github.mytv.music.data.local.LOCAL_SOURCE
 import com.github.mytv.music.data.lx.LxPlatform
 import com.github.mytv.music.data.native.AudioQuality
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.LinkedHashMap
@@ -188,38 +188,80 @@ class SourceResolver(
         customSongs: Lazy<List<Song>>,
     ): Resolution = coroutineScope {
         val startedAt = System.currentTimeMillis()
-        val probes = ordered.map { source ->
-            source to async { probeSource(track, source, policy, explicitProvider, cookieMap, customGeneration, customSongs) }
-        }
-        // 洛雪伪源跑的是脚本，单个脚本 15 秒、整轮 30 秒才判超时。原生候选已经有能放的地址时，
-        // 不能让每首歌都陪着慢脚本干等（#138：开着洛雪「播放全部」半天不响）——脚本从起跑算最多
-        // 再给 CUSTOM_QUALITY_WAIT_MS 去抢更高码率，过时不候；原生全都不行时脚本是唯一指望，照常等完。
-        // 用户点名要洛雪的（换源面板里选了它）不在此列，等多久都是他要的
-        val (custom, native) = probes.partition { it.first.providerId == LxPlatform.PROVIDER_ID }
-        native.map { it.second }.awaitAll()
-        val nativeReady = native.any { (_, probe) -> probe.await() is Probe.Ready }
-        if (nativeReady && custom.isNotEmpty() && explicitProvider != LxPlatform.PROVIDER_ID) {
-            val remaining = CUSTOM_QUALITY_WAIT_MS - (System.currentTimeMillis() - startedAt)
-            if (remaining > 0) withTimeoutOrNull(remaining) { custom.map { it.second }.awaitAll() }
-            custom.forEach { (_, probe) -> if (!probe.isCompleted) probe.cancel() }
+        val results = Channel<IndexedValue<Probe>>(Channel.UNLIMITED)
+        val jobs = ordered.mapIndexed { index, source ->
+            launch {
+                val probe = probeSource(track, source, policy, explicitProvider, cookieMap, customGeneration, customSongs)
+                results.trySend(IndexedValue(index, probe))
+            }
         }
         val attempts = mutableListOf<Attempt>()
         val ready = mutableListOf<Probe.Ready>()
-        for ((source, deferred) in probes) {
-            if (deferred.isCancelled) {
-                AppLog.d("SourceResolver", "洛雪取流较慢《${track.title}》：已有其他平台可播，不再等脚本")
-                attempts += Attempt(source, "脚本取流较慢，已先用其他平台")
-                continue
+        val completed = BooleanArray(ordered.size)
+        var completedCount = 0
+        var nativeReadyAt = 0L
+        fun remainingDeadline(now: Long): Long {
+            val nativePending = ordered.indices.any { !completed[it] && ordered[it].providerId != LxPlatform.PROVIDER_ID }
+            val customPending = ordered.indices.any { !completed[it] && ordered[it].providerId == LxPlatform.PROVIDER_ID }
+            val nativeReady = nativeReadyAt > 0L
+            val deadlines = buildList {
+                if (nativePending) {
+                    add(if (nativeReady) nativeReadyAt + NATIVE_RACE_GRACE_MS else startedAt + NATIVE_QUALITY_TIMEOUT_MS)
+                }
+                if (customPending) {
+                    add(
+                        if (nativeReady && explicitProvider != LxPlatform.PROVIDER_ID) {
+                            startedAt + CUSTOM_QUALITY_WAIT_MS
+                        } else {
+                            startedAt + CUSTOM_TOTAL_TIMEOUT_MS
+                        },
+                    )
+                }
             }
-            when (val probe = deferred.await()) {
+            return deadlines.minOrNull() ?: now
+        }
+        while (completedCount < ordered.size) {
+            if (explicitProvider != null && ready.any { it.source.providerId == explicitProvider }) break
+            val now = System.currentTimeMillis()
+            val wait = remainingDeadline(now) - now
+            if (wait <= 0) break
+            val item = withTimeoutOrNull(wait) { results.receive() } ?: break
+            val source = ordered[item.index]
+            completed[item.index] = true
+            completedCount++
+            when (val probe = item.value) {
                 is Probe.Skipped -> attempts += Attempt(source, probe.reason)
-                is Probe.Ready -> ready += probe
+                is Probe.Ready -> {
+                    ready += probe
+                    if (source.providerId != LxPlatform.PROVIDER_ID && nativeReadyAt == 0L) {
+                        nativeReadyAt = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+        jobs.forEach { it.cancel() }
+        // 超时被跳过的候选记进 attempts，便于换源面板与日志定位慢源
+        ordered.forEachIndexed { index, source ->
+            if (!completed[index]) {
+                val reason = if (source.providerId == LxPlatform.PROVIDER_ID && ready.any { it.source.providerId != LxPlatform.PROVIDER_ID }) {
+                    "脚本取流较慢，已先用其他平台"
+                } else {
+                    "取流超时，已先返回其他平台结果"
+                }
+                if (source.providerId == LxPlatform.PROVIDER_ID) {
+                    AppLog.d("SourceResolver", "洛雪取流超时《${track.title}》：$reason")
+                }
+                attempts += Attempt(source, reason)
             }
         }
         val deepLink = track.sources.firstOrNull { it.song.link.isNotBlank() }?.song?.link.orEmpty()
-        // 码率相同看匹配度，还相同就沿用候选顺序——并发前的排列顺序就是排好的顺序
+        // 先看实际音质等级，再比码率与匹配度，避免码率 0 的高解析档被低档高码率流压过
         val best = ready.firstOrNull { it.source.providerId == explicitProvider }
-            ?: ready.maxWithOrNull(compareBy({ it.source.song.bitrate }, { it.source.matchScore }))
+            ?: ready.maxWithOrNull(
+                compareBy<Probe.Ready> { qualityRankOf(it.source.actualQuality) }
+                    .thenBy { it.source.song.bitrate }
+                    .thenBy { it.source.matchScore },
+            )
         best?.let { Resolution.Ready(it.source, it.url, it.preview, it.resolvedAt) }
             ?: Resolution.None(attempts, deepLink)
     }
@@ -406,12 +448,34 @@ class SourceResolver(
         }
     }
 
+    private fun qualityRankOf(quality: String): Int = when (AudioQuality.normalize(quality)) {
+        AudioQuality.Low -> 0
+        AudioQuality.Standard -> 1
+        AudioQuality.Higher -> 2
+        AudioQuality.High -> 3
+        AudioQuality.Lossless -> 4
+        AudioQuality.HiRes -> 5
+        AudioQuality.Ultra -> 6
+        AudioQuality.Spatial -> 7
+        AudioQuality.Vivid -> 8
+        AudioQuality.Atmos -> 9
+        AudioQuality.Atmos51 -> 10
+        AudioQuality.Master -> 11
+        else -> -1
+    }
+
     private companion object {
         const val URL_TTL_MS = 3 * 60_000L
         const val NEGATIVE_TTL_MS = 10 * 60_000L
         const val CUSTOM_NEGATIVE_TTL_MS = 60_000L
 
+        /** 并发探源的总预算；没有结果时不能一直等慢源。 */
+        const val NATIVE_QUALITY_TIMEOUT_MS = 6_000L
+        /** 原生已有可播结果后，最多再等其它原生/洛雪源这么久去抢更高音质。 */
+        const val NATIVE_RACE_GRACE_MS = 1_200L
         /** 「按音质」时原生已有可播地址，洛雪脚本从起跑算最多再等这么久；正常脚本几秒就回。 */
         const val CUSTOM_QUALITY_WAIT_MS = 5_000L
+        /** 原生全部失败时给洛雪脚本的总等待上限。 */
+        const val CUSTOM_TOTAL_TIMEOUT_MS = 12_000L
     }
 }

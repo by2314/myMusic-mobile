@@ -704,10 +704,15 @@ private fun SliderCard(
 private val QUALITY_PREFERENCE_OPTIONS = listOf(
     AudioQuality.Auto,
     AudioQuality.Standard,
+    AudioQuality.Higher,
     AudioQuality.High,
     AudioQuality.Lossless,
     AudioQuality.HiRes,
+    AudioQuality.Ultra,
+    AudioQuality.Spatial,
+    AudioQuality.Vivid,
     AudioQuality.Atmos,
+    AudioQuality.Atmos51,
     AudioQuality.Master,
 )
 

@@ -14,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
@@ -381,6 +382,13 @@ class PlaybackService : MediaSessionService() {
         ).setHandleAudioBecomingNoisy(true)
             // 息屏后在线播放也要保持网络和 CPU，避免 Wi-Fi 休眠导致卡住
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // 起播/拖进度时少攒一会儿就能出声；稳态仍留足缓冲，避免网络抖动卡顿
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMsForStreaming(15_000, 50_000, 300, 800)
+                    .setBufferDurationsMsForLocalPlayback(5_000, 15_000, 200, 500)
+                    .build(),
+            )
             .setMediaSourceFactory(mediaSourceFactory)
         app?.let {
             builder.setRenderersFactory(

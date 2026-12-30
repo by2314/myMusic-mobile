@@ -478,7 +478,9 @@ object LxSources : LxPlayback {
                 if (engine.isClosed) break
             }
         }
-        fallback?.let { return it.resolved }
+        val locked = audioQuality.trim().lowercase().let { it.isNotEmpty() && it != "auto" }
+        if (!locked) fallback?.let { return it.resolved }
+        if (fallback != null) errors += "只拿到降档地址（${fallback.resolved.stream.level}）"
         throw IllegalStateException(errors.joinToString("；").take(800).ifBlank { "脚本没有返回播放地址" })
     }
 

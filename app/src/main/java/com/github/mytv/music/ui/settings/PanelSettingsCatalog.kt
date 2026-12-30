@@ -371,10 +371,15 @@ private fun CatalogBuilder.playerPage(state: PanelSettingsState) {
 private val QUALITY_OPTIONS = listOf(
     AudioQuality.Auto,
     AudioQuality.Standard,
+    AudioQuality.Higher,
     AudioQuality.High,
     AudioQuality.Lossless,
     AudioQuality.HiRes,
+    AudioQuality.Ultra,
+    AudioQuality.Spatial,
+    AudioQuality.Vivid,
     AudioQuality.Atmos,
+    AudioQuality.Atmos51,
     AudioQuality.Master,
 )
 

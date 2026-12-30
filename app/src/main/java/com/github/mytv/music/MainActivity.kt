@@ -119,8 +119,16 @@ class MainActivity : ComponentActivity() {
             val fold by fold.collectAsState()
             // 启动屏收起后窗口底色要和界面首帧的 surface 一致；换主题、封面种子、深浅后跟着刷新
             val ready by model.settingsReady.collectAsState()
+            // 首帧画出后再连播放服务：PlaybackService.onCreate 的 ExoPlayer / 缓存 / 均衡器初始化不挡启动
+            LaunchedEffect(ready) {
+                if (!ready) return@LaunchedEffect
+                androidx.compose.runtime.withFrameNanos { }
+                model.startPlaybackController()
+            }
             val context = LocalContext.current
-            val wallpaperSeed = remember(context) { context.wallpaperSeed() }
+            val wallpaperSeed = remember(context, themeInput.appearance.colorSource) {
+                if (themeInput.appearance.colorSource == com.github.mytv.music.ui.theme.ColorSource.Wallpaper) context.wallpaperSeed() else null
+            }
             val systemDark = isSystemInDarkTheme()
             LaunchedEffect(ready, themeInput.appearance, themeInput.coverSeed, systemDark, wallpaperSeed) {
                 if (!ready) return@LaunchedEffect

@@ -93,10 +93,10 @@ internal object LxProtocol {
 
     fun preferredQualities(capability: LxCapability, requested: String = "auto"): List<String> {
         val preferred = when (requested.trim().lowercase()) {
-            "auto" -> listOf("320k", "128k", "flac", "flac24bit")
+            "auto" -> listOf("master", "atmos_plus", "atmos", "hires", "flac24bit", "flac", "ultra", "640k", "320k", "256k", "192k", "128k")
             "preview", "standard", "128", "128k", "m500", "pq" -> listOf("128k")
             "high", "320", "320k", "m800", "hq", "exhigh", "highest" -> listOf("320k")
-            "lossless", "flac", "f000" -> listOf("flac")
+            "lossless", "flac", "f000" -> listOf("flac", "flac24bit")
             // 扩展档先按脚本声明的原生档位请求，取不到再顺着无损阶梯降，宁可降档也要让这首歌响
             "hires", "hi_res", "hi-res", "24bit", "sq", "zq", "zq24" -> listOf("hires", "flac24bit", "flac", "sq")
             "ultra", "640", "640k", "ogg", "o801" -> listOf("ultra", "hires", "flac24bit", "flac")
@@ -111,11 +111,16 @@ internal object LxProtocol {
      * 单个脚本平台的尝试档位：锁的档位脚本没有就顺着降——偏好链 → 自动档链 → 脚本声明的
      * 全部档位，一个档都没声明就交 null 让脚本自己挑。宁可降档也要让这首歌响。
      */
-    fun attemptQualities(capability: LxCapability, requested: String): List<String?> =
-        preferredQualities(capability, requested)
-            .ifEmpty { preferredQualities(capability, "auto") }
+    fun attemptQualities(capability: LxCapability, requested: String): List<String?> {
+        val normalized = requested.trim().lowercase()
+        // 锁定档位时只尝试该档及其更高档，不静默回落到自动档；取不到交给换源层换平台/回退自动档
+        if (normalized.isNotEmpty() && normalized != "auto") {
+            return preferredQualities(capability, requested)
+        }
+        return preferredQualities(capability, "auto")
             .ifEmpty { capability.qualities }
             .ifEmpty { listOf<String?>(null) }
+    }
 
     fun stream(url: String, quality: String, record: LxSourceRecord): PlayableStream {
         require(url.length <= 2048 && (url.startsWith("https://") || url.startsWith("http://"))) {

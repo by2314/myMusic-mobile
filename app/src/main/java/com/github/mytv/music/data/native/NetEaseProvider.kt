@@ -246,7 +246,7 @@ class NetEaseProvider internal constructor(
         if (pinned && !NETEASE_QUALITY_LADDER.supports(quality)) {
             throw IllegalStateException("unsupported netease audio quality: ${quality.id}")
         }
-        val levels = if (pinned) neteaseLevelsForQuality(quality) else preferredLevels(song)
+        val levels = if (pinned) neteaseLevelsForQuality(quality) else preferredLevels(cookie)
         val cacheKey = "$songId:${levels.joinToString(",")}:$quality:${NativeCrypto.md5Hex(cookie)}"
         urlCache[cacheKey]?.let { cached ->
             if (cached.expiresAt > System.currentTimeMillis()) return cached.stream
@@ -1534,8 +1534,19 @@ class NetEaseProvider internal constructor(
         )
     }
 
-    private fun preferredLevels(song: Song): List<String> =
-        neteaseLevelCandidates(song.extra["netease_level"] ?: song.extra["level"] ?: "")
+    /**
+     * 自动档从账号实际可用的最高档（探测缓存）往下探；没探测过就按全档位从高到低，
+     * 不再被歌曲元数据里的 level 截断上限——VIP 曲元数据标 exhigh 也能拿到无损/母带。
+     */
+    private fun preferredLevels(cookie: String): List<String> {
+        val accountMax = availableQualityCache[cookie]
+            ?.firstOrNull()
+            ?.value
+            ?.let(::neteaseLevelsForQuality)
+            .orEmpty()
+            .filter { it in NETEASE_LEVEL_ORDER }
+        return accountMax.ifEmpty { NETEASE_LEVEL_ORDER }
+    }
 
     /** 分享文本里夹带链接时，取其中第一个链接；否则返回原链接。 */
     private fun linkUrl(link: String): String =
@@ -1831,24 +1842,6 @@ internal fun neteaseStreamBetter(candidate: NetEaseProvider.NeteaseStream, curre
     val currentRank = NETEASE_QUALITY_LADDER.indexOf(currentQuality)
     if (candidateRank != currentRank) return candidateRank < currentRank
     return candidate.bitrate > current.bitrate
-}
-
-/**
- * 取流尝试的档位序列：从歌曲标注的最高档开始逐级下探到 exhigh。
- * 不能只试两三档：eapi v1 对无权限档位经常直接返回空地址，
- * 一路下探才能让 VIP 拿到无损/Hi-Res，SVIP 拿到母带/沉浸环绕。
- */
-internal fun neteaseLevelCandidates(songLevel: String): List<String> {
-    val start = when (songLevel.trim().lowercase()) {
-        "jymaster", "jm" -> 0
-        "sky", "sk" -> 1
-        "jyeffect", "je" -> 2
-        "hires", "hr" -> 3
-        "lossless", "sq", "cd" -> 4
-        "exhigh", "higher", "hq", "standard", "std" -> NETEASE_LEVEL_ORDER.lastIndex
-        else -> 0
-    }
-    return NETEASE_LEVEL_ORDER.subList(start, NETEASE_LEVEL_ORDER.size)
 }
 
 /**

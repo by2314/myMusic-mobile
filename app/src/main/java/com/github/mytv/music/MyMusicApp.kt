@@ -275,6 +275,11 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
         repository = MusicRepository()
         secretStore = SecretStore(this)
         settings = SettingsStore(this) { harnessStore }
+        // 媒体缓存索引、Harness 配置和 AI 密钥都在后台预热，和首帧组合并行
+        appScope.launch(Dispatchers.IO) {
+            runCatching { mediaCache }
+            runCatching { harnessStore.settings.value }
+        }
         appScope.launch(Dispatchers.IO) {
             // 所有设置读取也会通过同一事务迁移，失败保留原配置供下一次重试。
             runCatching { settings.readAiSettings() }

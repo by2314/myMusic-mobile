@@ -42,8 +42,12 @@ class HarnessStore internal constructor(
     private val browseSerializer = ListSerializer(HarnessBrowseEvent.serializer())
     private var aiSearchCache: AiSearchKeys? = null
 
-    private val _settings = MutableStateFlow(readSettings())
-    val settings: StateFlow<HarnessStoredSettings> = _settings.asStateFlow()
+    private val _settings: MutableStateFlow<HarnessStoredSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MutableStateFlow(readSettings())
+    }
+    val settings: StateFlow<HarnessStoredSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        _settings.asStateFlow()
+    }
 
     // 会话历史只在真正进 AI 助手时才读盘解析，不拖慢启动
     private val _sessions: MutableStateFlow<List<HarnessSessionData>> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {

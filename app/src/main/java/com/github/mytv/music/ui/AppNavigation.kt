@@ -395,10 +395,13 @@ fun MyMusicApp(model: MusicViewModel) {
     val route = backStack?.destination?.route
     LaunchedEffect(route, window.isPhone) {
         if (route == null) return@LaunchedEffect
-        if (harnessStore.settings.value.permissions.browseRecordTitles) {
-            harnessStore.recordBrowse(com.github.mytv.music.harness.harnessBrowseLabel(route))
-        } else {
-            harnessStore.recordBrowse(route)
+        val currentRoute = route
+        withContext(Dispatchers.IO) {
+            if (harnessStore.settings.value.permissions.browseRecordTitles) {
+                harnessStore.recordBrowse(com.github.mytv.music.harness.harnessBrowseLabel(currentRoute))
+            } else {
+                harnessStore.recordBrowse(currentRoute)
+            }
         }
         val owner = nav.currentBackStack.value.asReversed().firstNotNullOfOrNull { tabOf(it.destination.route, window.isPhone) }
         if (owner != null) selectedTab = owner

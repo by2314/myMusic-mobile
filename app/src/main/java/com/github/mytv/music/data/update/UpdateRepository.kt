@@ -108,13 +108,17 @@ enum class InstallResult { Launched, NeedsPermission, Failed }
 class UpdateRepository(
     private val context: Context,
     private val settings: SettingsStore,
-    private val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        // 读超时与速度门槛取同一个值：超过 5 秒一个字节都读不到，这条线路对这次请求
-        // 就已经没用了，赶紧失败换下一站，而不是干等 60 秒。
-        .readTimeout(GithubMirrors.SPEED_GATE_MS, TimeUnit.MILLISECONDS)
-        .build(),
+    http: OkHttpClient? = null,
 ) {
+    // 更新检查不是启动首屏必需：客户端等到真正检查/下载时才构造，避免 OkHttp/TLS 初始化占主线程
+    private val http: OkHttpClient by lazy {
+        http ?: OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            // 读超时与速度门槛取同一个值：超过 5 秒一个字节都读不到，这条线路对这次请求
+            // 就已经没用了，赶紧失败换下一站，而不是干等 60 秒。
+            .readTimeout(GithubMirrors.SPEED_GATE_MS, TimeUnit.MILLISECONDS)
+            .build()
+    }
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow(UpdateUiState())
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()

@@ -585,7 +585,11 @@ class SpotifyProvider : BaseNativeProvider(SPOTIFY_INFO) {
         val files = spotifyPlaybackFiles(root, trackUri)
         if (files.isEmpty()) throw IllegalStateException("spotify 整曲没有可用的音频文件")
         val sorted = files.sortedBy { it.bitrate }
-        val pick = if (high) sorted.last() else sorted.first()
+        val pick = if (high) {
+            sorted.last()
+        } else {
+            sorted.lastOrNull { it.bitrate <= 128 } ?: sorted.first()
+        }
         val manifestUrl = "$SPCLIENT_BASE/sneaktables/v2/hls/1/${pick.fileId}/audio.m3u8"
         val manifestResponse = spClientGet(manifestUrl, auth, "application/vnd.apple.mpegurl")
         if (manifestResponse.code !in 200..299) {
@@ -906,19 +910,41 @@ class SpotifyProvider : BaseNativeProvider(SPOTIFY_INFO) {
             return spotifyPreviewStream(downloadUrl(cookie, song, AudioQuality.Preview))
         }
         val high = when (quality) {
-            AudioQuality.Auto, AudioQuality.Standard -> false
-            AudioQuality.High, AudioQuality.Higher -> true
+            AudioQuality.Auto, AudioQuality.High, AudioQuality.Higher -> true
+            AudioQuality.Standard -> false
             else -> throw IllegalStateException("spotify 最高只有 AAC 256k（高品质档）")
         }
         val media = try {
             resolvePlaybackMedia(config, id, high)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            if (quality != AudioQuality.Auto) throw error
-            AppLog.w(TAG, "spotify 整曲取流失败，退回试听: ${error.message}")
-            return spotifyPreviewStream(downloadUrl(cookie, song, AudioQuality.Preview))
+            if (quality == AudioQuality.Auto) {
+                // 自动档优先取最高（会员 256k），失败再退回 128k，仍失败才退回试听
+                val fallback = runCatching { resolvePlaybackMedia(config, id, false) }.getOrNull()
+                if (fallback != null) {
+                    val level = AudioQuality.Standard
+                    val prefix = if (probe) "spotify-probe" else "spotify"
+                    val manifestFile = File(workDir, "$prefix-${id}-${level.id}.m3u8")
+                    manifestFile.writeText(fallback.manifest)
+                    return PlayableStream(
+                        url = android.net.Uri.fromFile(manifestFile).toString(),
+                        ext = "m4a",
+                        bitrate = fallback.bitrate / 1000,
+                        level = level.id,
+                        extra = mapOf(SpotifyWidevineDrmCallback.EXTRA_DRM_SPOTIFY_TRACK to id),
+                    )
+                }
+                AppLog.w(TAG, "spotify 整曲取流失败，退回试听: ${error.message}")
+                return spotifyPreviewStream(downloadUrl(cookie, song, AudioQuality.Preview))
+            }
+            throw error
         }
-        val level = if (high) AudioQuality.High else AudioQuality.Standard
+        if (quality == AudioQuality.High || quality == AudioQuality.Higher) {
+            if (media.bitrate < 256) {
+                throw IllegalStateException("spotify 账号只能提供 AAC ${media.bitrate / 1000}k，达不到高品质 256k")
+            }
+        }
+        val level = if (media.bitrate >= 256) AudioQuality.High else AudioQuality.Standard
         val prefix = if (probe) "spotify-probe" else "spotify"
         val manifestFile = File(workDir, "$prefix-${id}-${level.id}.m3u8")
         manifestFile.writeText(media.manifest)

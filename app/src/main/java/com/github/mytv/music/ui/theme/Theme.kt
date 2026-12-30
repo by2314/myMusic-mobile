@@ -112,7 +112,9 @@ fun MyMusicTheme(appearance: Appearance, coverSeed: Color?, content: @Composable
         appDensity(density, appearance.interfaceScale, appearance.fontScale)
     }
     val dark = appearance.effectiveDark(isSystemInDarkTheme())
-    val wallpaperSeed = remember(context) { context.wallpaperSeed() }
+    val wallpaperSeed = remember(context, appearance.colorSource) {
+        if (appearance.colorSource == ColorSource.Wallpaper) context.wallpaperSeed() else null
+    }
     val seed = remember(appearance, coverSeed, wallpaperSeed) { appearance.effectiveSeed(coverSeed, wallpaperSeed) }
     val scheme = remember(seed, dark, appearance) { appColorScheme(seed, dark, appearance) }
     CompositionLocalProvider(

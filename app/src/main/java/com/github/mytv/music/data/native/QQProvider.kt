@@ -227,7 +227,7 @@ class QQProvider : BaseNativeProvider(QQ_INFO) {
                 ?: throw IllegalStateException("unsupported qq audio quality: ${quality.id}")
             val infos = requestQualityURLs(cookie, songMid, listOf(candidate))
             val matching = infos.filter { QQ_QUALITY_LADDER.atLeast(it.quality, quality) }
-            val actual = matching.maxWithOrNull(Comparator(::qqAudioInfoComparator))
+            val actual = matching.minWithOrNull(Comparator(::qqAudioInfoComparator))
                 ?: throw IllegalStateException(
                     "qq returned ${infos.joinToString { it.quality.id }.ifBlank { "no stream" }} instead of ${quality.id}",
                 )
@@ -235,7 +235,7 @@ class QQProvider : BaseNativeProvider(QQ_INFO) {
         }
 
         val infos = requestQualityURLs(cookie, songMid, QQ_QUALITY_CANDIDATES)
-        return infos.maxWithOrNull(Comparator(::qqAudioInfoComparator))
+        return infos.minWithOrNull(Comparator(::qqAudioInfoComparator))
             ?: throw IllegalStateException("no valid download url found or vip required")
     }
 
@@ -3713,10 +3713,10 @@ internal data class QQQualityCandidate(
 private const val QQ_QUALITY_PROBE_SONG_MID = "0039MnYb0qxYhV"
 
 internal val QQ_QUALITY_CANDIDATES: List<QQQualityCandidate> = listOf(
-    QQQualityCandidate("AI00", "flac", AudioQualityOption(AudioQuality.Master, "臻品母带", "flac", vip = true)),
-    QQQualityCandidate("Q001", "flac", AudioQualityOption(AudioQuality.Atmos51, "全景声 5.1", "flac", vip = true)),
-    QQQualityCandidate("Q000", "flac", AudioQualityOption(AudioQuality.Atmos, "全景声 2.0", "flac", vip = true)),
-    QQQualityCandidate("F000", "flac", AudioQualityOption(AudioQuality.Lossless, "无损音质", "flac", vip = true)),
+    QQQualityCandidate("AI00", "flac", AudioQualityOption(AudioQuality.Master, "臻品母带", "flac", 2000, vip = true)),
+    QQQualityCandidate("Q001", "flac", AudioQualityOption(AudioQuality.Atmos51, "全景声 5.1", "flac", 1500, vip = true)),
+    QQQualityCandidate("Q000", "flac", AudioQualityOption(AudioQuality.Atmos, "全景声 2.0", "flac", 1000, vip = true)),
+    QQQualityCandidate("F000", "flac", AudioQualityOption(AudioQuality.Lossless, "无损音质", "flac", 900, vip = true)),
     QQQualityCandidate("O801", "ogg", AudioQualityOption(AudioQuality.Ultra, "超高品质", "ogg", 640, vip = true)),
     QQQualityCandidate("M800", "mp3", AudioQualityOption(AudioQuality.High, "高品质", "mp3", 320)),
     QQQualityCandidate("M500", "mp3", AudioQualityOption(AudioQuality.Standard, "标准音质", "mp3", 128)),

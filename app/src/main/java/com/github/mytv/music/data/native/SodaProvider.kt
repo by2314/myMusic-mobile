@@ -162,7 +162,7 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
                 "cookie=${describeCookie(cookie)}",
         )
         val info = if (quality == AudioQuality.Auto) {
-            resolveDownloadInfo(cookie, trackId, null, vipHint = song.isVip)
+            resolveDownloadInfoAuto(cookie, trackId, song)
         } else {
             resolveDownloadInfoWithQuality(cookie, trackId, song, quality)
         }
@@ -231,7 +231,7 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         val trackId = songTrackId(song)
         if (trackId.isEmpty()) throw IllegalStateException("track id is empty")
         val info = if (quality == AudioQuality.Auto) {
-            resolveDownloadInfo(cookie, trackId, null, vipHint = song.isVip)
+            resolveDownloadInfoAuto(cookie, trackId, song)
         } else {
             resolveDownloadInfoWithQuality(cookie, trackId, song, quality)
         }
@@ -391,16 +391,22 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
     private fun findCachedFile(trackId: String, workDir: File): File? {
         val dir = File(workDir, SODA_CACHE_DIR)
         if (!dir.isDirectory) return null
-        return dir.listFiles()?.firstOrNull {
-            it.isFile &&
-                it.length() > 0 &&
-                (it.name.startsWith("soda-$trackId-") || it.name.startsWith("soda-stream-$trackId-")) &&
-                !it.name.contains("-preview-") &&
-                !it.name.endsWith(".tmp") &&
-                !it.name.endsWith(".part") &&
-                !it.name.endsWith(".part.meta") &&
-                sodaCacheFileComplete(it)
-        }?.also { it.setLastModified(System.currentTimeMillis()) }
+        return dir.listFiles()
+            ?.filter {
+                it.isFile &&
+                    it.length() > 0 &&
+                    (it.name.startsWith("soda-$trackId-") || it.name.startsWith("soda-stream-$trackId-")) &&
+                    !it.name.contains("-preview-") &&
+                    !it.name.endsWith(".tmp") &&
+                    !it.name.endsWith(".part") &&
+                    !it.name.endsWith(".part.meta") &&
+                    sodaCacheFileComplete(it)
+            }
+            ?.maxWithOrNull(
+                compareBy<File> { it.nameWithoutExtension.substringAfterLast('-').toIntOrNull() ?: 0 }
+                    .thenBy { it.lastModified() }
+            )
+            ?.also { it.setLastModified(System.currentTimeMillis()) }
     }
 
     /** 文件名里带着原始字节数；边下边解的中间文件长度对不上，不能当成完整明文播放。 */
@@ -1252,9 +1258,22 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         throw IllegalStateException("player info url not found")
     }
 
+    /** 自动档：汇总全部流挑最高音质；汇总失败再退回旧的快速路径，保证还能播。 */
+    private suspend fun resolveDownloadInfoAuto(cookie: String, trackId: String, song: Song): DownloadInfo {
+        return try {
+            resolveDownloadInfoWithQuality(cookie, trackId, song, AudioQuality.Auto)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AppLog.w(TAG, "auto 汇总取流失败，退回快速路径: ${error.message}")
+            resolveDownloadInfo(cookie, trackId, null, vipHint = song.isVip)
+        }
+    }
+
     /**
      * 指定档位取流：把该曲目所有可选流抓回来，按档位挑一条。挑不到就报错，
      * 绝不退回更低档（会员曲拿不到无损时接口会悄悄给试听/64k，必须拦住）。
+     * 自动档则按实际档位/码率从全部候选里选最高的一条。
      */
     private suspend fun resolveDownloadInfoWithQuality(
         cookie: String,
@@ -1262,7 +1281,7 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
         song: Song,
         quality: AudioQuality,
     ): DownloadInfo {
-        if (!SODA_QUALITY_LADDER.supports(quality)) {
+        if (quality != AudioQuality.Auto && !SODA_QUALITY_LADDER.supports(quality)) {
             throw IllegalArgumentException("unsupported soda audio quality: $quality")
         }
         val streams = try {
@@ -1275,6 +1294,10 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
             val cached = cachedDownloadInfo(song)
             if (cached != null && sodaDownloadInfoQuality(cached) == quality) return cached
             throw error
+        }
+        if (quality == AudioQuality.Auto) {
+            return selectBestSodaStream(streams)
+                ?: throw IllegalStateException("soda 没有可用播放流")
         }
         return selectSodaQualityStream(streams, quality)
             ?: throw IllegalStateException("soda audio quality $quality is unavailable for this song or account")
@@ -1449,6 +1472,31 @@ class SodaProvider : BaseNativeProvider(SODA_INFO) {
             rank >= 50 || normalizeSodaBitrate(info.bitrate) >= 96 -> AudioQuality.Standard
             else -> AudioQuality.Low
         }
+    }
+
+    /** 自动档从全部候选里挑实际档位/码率最高、非试听、时长最完整的一条。 */
+    private fun selectBestSodaStream(streams: List<DownloadInfo>): DownloadInfo? {
+        var best: DownloadInfo? = null
+        for (info in streams) {
+            val current = best
+            if (current == null) {
+                best = info
+                continue
+            }
+            if (current.preview && !info.preview) {
+                best = info
+                continue
+            }
+            if (!current.preview && info.preview) continue
+            if (betterStreamCandidate(
+                    info.duration, info.quality, info.format, info.bitrate, info.size,
+                    current.duration, current.quality, current.format, current.bitrate, current.size,
+                )
+            ) {
+                best = info
+            }
+        }
+        return best
     }
 
     /** 从候选里挑请求档位的那一条；同一档取非试听、时长/码率更高的那条。 */

@@ -30,10 +30,15 @@ enum class AudioQuality(val id: String) {
         get() = when (this) {
             Auto -> "自动"
             Standard -> "标准"
+            Higher -> "较高"
             High -> "高品质"
             Lossless -> "无损"
             HiRes -> "Hi-Res"
+            Ultra -> "超高"
+            Spatial -> "沉浸声"
+            Vivid -> "臻音"
             Atmos -> "全景声"
+            Atmos51 -> "全景声5.1"
             Master -> "母带"
             else -> id
         }
@@ -67,11 +72,11 @@ enum class AudioQuality(val id: String) {
             "higher", "192", "192k", "medium" -> Higher
             "high", "320", "320k", "m800", "hq", "exhigh", "highest" -> High
             "lossless", "flac", "f000" -> Lossless
-            "hires", "hi_res", "hi-res", "24bit", "sq", "zq", "zq24" -> HiRes
+            "hires", "hi_res", "hi-res", "24bit", "flac24bit", "sq", "zq", "zq24" -> HiRes
             "ultra", "640", "640k", "ogg", "o801" -> Ultra
             "spatial", "sky", "jyeffect" -> Spatial
             "vivid" -> Vivid
-            "atmos", "q000", "dolby" -> Atmos
+            "atmos", "atmos_plus", "q000", "dolby" -> Atmos
             "atmos_51", "spatial_51", "5.1", "q001" -> Atmos51
             "master", "ai00", "zq32", "jymaster" -> Master
             else -> null
@@ -151,8 +156,9 @@ internal fun inferAudioQuality(level: String, ext: String, bitrateKbps: Int, byL
     byLevel[level.trim().lowercase()]?.let { return it }
     val format = ext.trim().lowercase()
     return when {
-        format == "wav" && bitrateKbps >= 2000 -> AudioQuality.Master
-        (format == "flac" || format == "wav") && bitrateKbps >= 1000 -> AudioQuality.HiRes
+        format == "wav" && bitrateKbps >= 6000 -> AudioQuality.Master
+        (format == "flac" && bitrateKbps >= 1800) || (format == "wav" && bitrateKbps >= 1600) ->
+            AudioQuality.HiRes
         format == "flac" || format == "wav" || bitrateKbps >= 700 -> AudioQuality.Lossless
         bitrateKbps >= 280 -> AudioQuality.High
         bitrateKbps >= 160 -> AudioQuality.Higher

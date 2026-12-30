@@ -258,6 +258,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -796,21 +797,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _position = MutableStateFlow(0L)
     val position: StateFlow<Long> = _position
 
-    private val lyricon = LyriconController(application)
-    internal val lyriconSubscription = lyricon.subscription
+    // Lyricon / SuperLyric 初始化会加载第三方 SDK、注册连接，默认关闭时不应拖慢启动
+    private val lyriconLazy = lazy { LyriconController(application) }
+    private val lyricon by lyriconLazy
+    internal val lyriconSubscription get() = lyricon.subscription
 
     // SuperLyricApi 4.0 要求 Android 8.0；低版本只保留接口类型，不加载 AAR 实现。
-    private val superLyric: SuperLyricSink? = SuperLyricLoader.createIfSupported()
+    private val superLyricLazy = lazy { SuperLyricLoader.createIfSupported() }
+    private val superLyric by superLyricLazy
     private val flymeLyrics = app.flymeStatusBarLyrics
 
     val syncState = app.sync.state
     val syncEvents = app.sync.events
-    val updateState = app.update.state
+    private val updateStateLazy = lazy { app.update.state }
+    val updateState: StateFlow<UpdateUiState> by updateStateLazy
     // 下载进度独立读取，版本、按钮和设置摘要不随每个进度更新重组。
-    val updateDetails = updateState.map { it.copy(progress = 0f) }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), updateState.value.copy(progress = 0f))
-    val equalizerState = app.equalizer.state
+    val updateDetails: StateFlow<UpdateUiState> by lazy {
+        updateState.map { it.copy(progress = 0f) }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), updateState.value.copy(progress = 0f))
+    }
+    val equalizerState get() = app.equalizer.state
     val sleepTimer = app.sleepTimer.state
 
     /** 「天天听歌」的本机听歌计时，只给汽水的任务进度当个参考。 */
@@ -1033,7 +1040,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val coverSeeds by lazy { CoverSeedRepository(application, SingletonImageLoader.get(application)) }
 
     /** 媒体当前实际走的输出：蓝牙歌词只在确认走蓝牙音频时发布，断开或切回手机立即还原。 */
-    private val mediaOutputRoute = MediaOutputRouteMonitor(application)
+    private val mediaOutputRouteLazy = lazy { MediaOutputRouteMonitor(application) }
+    private val mediaOutputRoute by mediaOutputRouteLazy
 
     // ---------------- 听歌统计 ----------------
     private val playStatsDao = app.database.playStats()
@@ -1114,6 +1122,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         startFloatingLyrics()
         startPlaybackIsland()
         viewModelScope.launch {
+            _settingsReady.first { it }
             // 路由变化（连上/断开蓝牙、在系统里切回扬声器）或改了歌词显示方式：暂停中没有进度 tick 也要立即刷新
             combine(
                 settingsState.map { it.notificationLyricsMode }.distinctUntilChanged(),
@@ -1133,10 +1142,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            app.subsonic.revision.collect {
+            app.subsonic.revision.collect { revision ->
+                // 0 是初值，providers 已在下面的后台 launch 预热；之后的修订变化才需要刷新
+                if (revision == 0L) return@collect
                 resolver.clearCache()
                 searchEngine.clearCache()
-                val providers = runCatching { app.repository.providers() }.getOrDefault(emptyList())
+                val providers = withContext(Dispatchers.IO) {
+                    runCatching { app.repository.providers() }.getOrDefault(emptyList())
+                }
                 base.value = base.value.copy(providers = providers)
             }
         }
@@ -1157,7 +1170,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             // 正在放本地歌时改了“同名 .lrc 优先”或换了匹配：同一首歌重新取一次歌词，不用等下次播放
-            val library = app.localLibrary
+            // LocalLibrary 首次构造会建线程池并启动数据库观察，不能在 Main.immediate 里同步做
+            val library = withContext(Dispatchers.Default) { app.localLibrary }
             var last: Pair<String, String>? = null
             combine(
                 base.map { song -> song.current?.takeIf { it.source == LOCAL_SOURCE }?.id }.distinctUntilChanged(),
@@ -1190,7 +1204,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 queue.drop(index + 1).take(3).forEach { coverSeeds.seedFor(it.cover) }
             }
         }
-        connectController()
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { app.repository.providers() } }.onSuccess { providers ->
                 base.value = base.value.copy(providers = providers)
@@ -3194,9 +3207,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             NativeProviders.get(info.id)?.takeIf { it.supportsSearchSuggestions }
         }
         if (providers.isEmpty()) return@coroutineScope emptyList()
-        val batches = providers.map { provider ->
-            async {
-                try {
+        // 并发请求各平台，拿到第一份非空结果后只再给慢平台一个很短的抢答窗口，
+        // 不再等最慢的平台（原来是全部 await、最慢 3 秒才出词）。
+        val results = Channel<List<String>>(Channel.UNLIMITED)
+        val jobs = providers.map { provider ->
+            launch {
+                val batch = try {
                     withTimeoutOrNull(SEARCH_SUGGEST_TIMEOUT_MS) {
                         provider.searchSuggestions(cookieFor(provider.info.id), keyword)
                     }.orEmpty()
@@ -3205,9 +3221,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (_: Throwable) {
                     emptyList()
                 }
+                results.trySend(batch)
             }
-        }.map { it.await() }
-        batches.flatten()
+        }
+        val collected = mutableListOf<String>()
+        val startedAt = System.currentTimeMillis()
+        var firstNonEmptyAt = 0L
+        var received = 0
+        while (received < providers.size) {
+            val now = System.currentTimeMillis()
+            val deadline = if (firstNonEmptyAt > 0L) {
+                minOf(startedAt + SEARCH_SUGGEST_TIMEOUT_MS, firstNonEmptyAt + SEARCH_SUGGEST_GRACE_MS)
+            } else {
+                startedAt + SEARCH_SUGGEST_TIMEOUT_MS
+            }
+            val wait = deadline - now
+            if (wait <= 0) break
+            val batch = withTimeoutOrNull(wait) { results.receive() } ?: break
+            received++
+            if (batch.isNotEmpty()) {
+                collected += batch
+                if (firstNonEmptyAt == 0L) firstNonEmptyAt = System.currentTimeMillis()
+            }
+        }
+        jobs.forEach { it.cancel() }
+        collected
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
@@ -3611,7 +3649,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val priority = settingsState.value.aggregation.priorityFor(providers.map { it.id })
             val results = ConcurrentHashMap<String, List<Playlist>>()
             val states = ConcurrentHashMap<String, ProviderSearchState>()
-            val semaphore = Semaphore(3)
+            val semaphore = Semaphore(6)
             try {
                 supervisorScope {
                     providers.forEach { provider ->
@@ -5880,10 +5918,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         song: Song,
         queue: List<Song> = listOf(song),
         openPlayer: Boolean = true,
-        origin: PlaybackOrigin? = originForQueue(queue),
+        origin: PlaybackOrigin? = null,
     ) {
-        val (selected, ordered) = newQueue(song, queue)
-        playTrack(selected, ordered, openPlayer = openPlayer, playbackOrigin = origin)
+        val generation = beginPlaybackStart()
+        viewModelScope.launch {
+            // 整队列规范化 + 首选来源映射是纯 CPU/内存计算，不能放在点击线程
+            val (selected, ordered, resolvedOrigin) = withContext(Dispatchers.Default) {
+                val next = newQueue(song, queue)
+                Triple(next.first, next.second, origin ?: originForQueue(queue))
+            }
+            if (generation != playbackStartGeneration) return@launch
+            startTrack(selected, ordered, null, openPlayer, resolvedOrigin, generation = generation)
+        }
     }
 
     /** 当前详情页里的列表（含筛选后的子集）开播时，记住它属于哪张平台歌单。 */
@@ -5902,7 +5948,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** 和 [play] 一样，但等到装进播放器（或失败）才返回；组件后台起播用。[feed] 是这份队列所属的听歌模式。 */
     private suspend fun playNow(song: Song, queue: List<Song>, openPlayer: Boolean): Boolean {
         val generation = beginPlaybackStart()
-        val (selected, ordered) = newQueue(song, queue)
+        val (selected, ordered) = withContext(Dispatchers.Default) { newQueue(song, queue) }
         return startTrack(selected, ordered, null, openPlayer, generation = generation)
     }
 
@@ -6015,8 +6061,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             source.song.copy(url = if (local != null) local.second else ready!!.url),
         )
         val canonicalQueue = ordered.map { if (it.id == target.id) playableTrack else it }
-        val queueSongs = canonicalQueue.map { item ->
-            if (item.id == playableTrack.id) resolvedSong else preferredSong(item)
+        val queueSongs = withContext(Dispatchers.Default) {
+            canonicalQueue.map { item ->
+                if (item.id == playableTrack.id) resolvedSong else preferredSong(item)
+            }
         }
         val fallbackNotice = resolvedPlaybackNotice(
             skipped = startSkipNotice,
@@ -7442,6 +7490,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     subscriberEnabled = settings.lyriconSubscriberEnabled,
                 )
             }.distinctUntilChanged().collectLatest { input ->
+                val wanted = input.providerEnabled || input.subscriberEnabled
+                if (!wanted && !lyriconLazy.isInitialized()) return@collectLatest
                 // 简繁、拆双语和罗马音都走现有管线；快速切歌时取消上一首的转换。
                 val update = withContext(Dispatchers.Default) { LyriconMapper.prepare(input) }
                 lyricon.update(update)
@@ -7450,12 +7500,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _settingsReady.first { it }
             // 直接复用 UI 的 100ms 本地时钟，不读取 MediaSession 最长三秒才推送的快照。
-            position.collect(lyricon::updatePosition)
+            position.collect { if (lyriconLazy.isInitialized()) lyricon.updatePosition(it) }
         }
     }
 
     private fun startSuperLyric() {
-        val publisher = superLyric ?: return
         viewModelScope.launch {
             _settingsReady.first { it }
             combine(base, settingsState) { ui, settings ->
@@ -7470,7 +7519,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     enabled = settings.superLyricEnabled,
                 )
             }.distinctUntilChanged().collectLatest { input ->
-                publisher.update(input)
+                val publisher = if (input.enabled || superLyricLazy.isInitialized()) superLyricLazy.value else null
+                publisher?.update(input)
             }
         }
     }
@@ -7960,7 +8010,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         pinnedProvider: String? = null,
         excludeProviders: Set<String> = emptySet(),
         forDownload: Boolean = false,
-    ): AutoResolution {
+    ): AutoResolution = withContext(Dispatchers.IO) {
         val result = resolvePlayableInternal(track, pinnedProvider, excludeProviders, forDownload)
         if (!forDownload) {
             val ready = result.resolution as? Resolution.Ready
@@ -7968,7 +8018,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 playbackStreamUrls[ready.source.song.key] = ready.url
             }
         }
-        return result
+        result
     }
 
     private suspend fun resolvePlayableInternal(
@@ -8841,12 +8891,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * 只补地址、不动播放器状态；解析失败就这一首放弃，下一首再试。
      */
     private fun maybePrefetchNextForCrossfade(player: Player, position: Long, duration: Long) {
-        if (!settingsState.value.crossfadeEnabled || player.repeatMode == Player.REPEAT_MODE_ONE) return
+        // 地址 / 歌词预取与切歌过渡开关解耦：默认不过渡时也要提前解析下一首，切换才能快、播放器也能预缓冲
+        if (player.repeatMode == Player.REPEAT_MODE_ONE) return
         if (duration == C.TIME_UNSET || duration <= 0) return
         if (duration - position <= 0) return
         val queue = base.value.queue
-        // 「不过渡」不用挑接法，节拍分析省掉；地址和歌词照样提前准备
-        val analyzing = settingsState.value.crossfadeMode != com.github.mytv.music.data.CrossfadeMode.None.name
+        // 「不过渡」或总开关关闭时不做过渡分析，只保留地址和歌词预取
+        val analyzing = settingsState.value.crossfadeEnabled &&
+            settingsState.value.crossfadeMode != com.github.mytv.music.data.CrossfadeMode.None.name
         val analyzeNow = analyzing && shouldAnalyzeForAutomix(position, duration)
         // 当前和下一首都到接歌前再分析，避免起播时两首同时整曲下载、解码抢缓冲资源。
         val current = queue.getOrNull(player.currentMediaItemIndex)
@@ -9573,9 +9625,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 maybeAutoPlayOnLaunch()
             }
         }
-        connectController()
         uiLaunched.value = true
         maybeAutoPlayOnLaunch()
+    }
+
+    /** 首帧后再连接播放服务，避免冷启动第一帧和 PlaybackService 初始化抢主线程。 */
+    fun startPlaybackController() {
+        connectController()
     }
 
     fun openFromWidget(target: WidgetTarget) {
@@ -10861,12 +10917,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      * 更新提示该长什么样：弹窗（等用户确认）/ 一条可点开的提醒（用户本次运行点过「暂不更新」）/ 不显示。
      * 弹窗和提醒都只在真有新版本时出现，下载、校验、安装过程中不占位置。
      */
-    val updatePrompt: StateFlow<UpdatePrompt> =
+    val updatePrompt: StateFlow<UpdatePrompt> by lazy {
         combine(updateState, _updatePromptPostponed) { state, postponed ->
             updatePromptFor(state.phase, state.info?.versionCode, postponed)
         }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UpdatePrompt.None)
+    }
 
     /** 弹窗里点「暂不更新」：本次运行不再弹同一个版本，改成底部一条可以点开的提醒。 */
     fun postponeUpdate() {
@@ -10991,17 +11048,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         app.sync.onBoundPlaylistsStale = null
-        mediaOutputRoute.close()
+        if (mediaOutputRouteLazy.isInitialized()) mediaOutputRoute.close()
         runCatching { connectivityManager?.unregisterNetworkCallback(qualityNetworkCallback) }
-        lyricon.destroy()
-        superLyric?.destroy()
+        if (lyriconLazy.isInitialized()) lyricon.destroy()
+        if (superLyricLazy.isInitialized()) superLyric?.destroy()
         flymeLyrics.detach()
         progressJob?.cancel()
         aggregateSearchJob?.cancel()
         collectionSearchJob?.cancel()
         searchSuggestJob?.cancel()
         hotSearchJob?.cancel()
-        app.update.cancelDownload()
+        if (updateStateLazy.isInitialized()) app.update.cancelDownload()
         controllerFuture?.cancel(true)
         controller?.release()
         super.onCleared()
@@ -11023,7 +11080,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         const val QUALITY_READY_TIMEOUT_MS = 8_000L
         const val BROWSE_CACHE_MS = 10L * 60 * 1000
         const val SEARCH_SUGGEST_DEBOUNCE_MS = 250L
-        const val SEARCH_SUGGEST_TIMEOUT_MS = 3_000L
+        const val SEARCH_SUGGEST_TIMEOUT_MS = 1_500L
+        const val SEARCH_SUGGEST_GRACE_MS = 350L
         const val MAX_SEARCH_SUGGESTIONS = 8
         const val MAX_HOT_KEYWORDS = 10
         const val HOT_KEYWORDS_TTL_MS = 30L * 60 * 1000

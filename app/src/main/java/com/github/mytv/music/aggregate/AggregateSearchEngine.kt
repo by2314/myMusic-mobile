@@ -63,7 +63,7 @@ class AggregateSearchEngine(
         results.putAll(existing)
         val states = ConcurrentHashMap<String, ProviderSearchState>()
         val moreAvailable = ConcurrentHashMap<String, Boolean>()
-        val semaphore = Semaphore(3)
+        val semaphore = Semaphore(6)
 
         supervisorScope {
             enabled.forEach { provider ->

@@ -67,13 +67,27 @@ data class KaraokeSettings(
  * K 歌设置：本机偏好（延迟、话筒都跟设备走），不进同步。人声对齐按输出设备记、歌词时间按歌记。
  */
 object KaraokePrefs {
+    @Volatile
     private var prefs: SharedPreferences? = null
+    private var loaded = false
     private val mutable = MutableStateFlow(KaraokeSettings())
-    val state: StateFlow<KaraokeSettings> = mutable.asStateFlow()
+    private val stateFlow: StateFlow<KaraokeSettings> = mutable.asStateFlow()
+    val state: StateFlow<KaraokeSettings> get() {
+        ensureLoaded()
+        return stateFlow
+    }
 
+    /** 只取 SharedPreferences 句柄，不读盘；首次读取 state 或更新设置时再解析。 */
     fun init(context: Context) {
-        val sp = context.getSharedPreferences("karaoke", Context.MODE_PRIVATE)
-        prefs = sp
+        if (prefs == null) {
+            prefs = context.applicationContext.getSharedPreferences("karaoke", Context.MODE_PRIVATE)
+        }
+    }
+
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loaded) return
+        val sp = prefs ?: return
         mutable.value = KaraokeSettings(
             preferInstrumental = sp.getBoolean("prefer_instrumental", true),
             enterPercent = sp.getInt("enter_percent", Karaoke.PRESET_ACCOMPANIMENT),
@@ -88,9 +102,12 @@ object KaraokePrefs {
             separationModel = SeparationModel.entries.getOrElse(sp.getInt("separation_model", 0)) { SeparationModel.Standard },
             guideSeen = sp.getBoolean("guide_seen", false),
         )
+        loaded = true
     }
 
+    @Synchronized
     fun update(transform: (KaraokeSettings) -> KaraokeSettings) {
+        if (prefs != null) ensureLoaded()
         val next = transform(mutable.value)
         mutable.value = next
         prefs?.edit()
