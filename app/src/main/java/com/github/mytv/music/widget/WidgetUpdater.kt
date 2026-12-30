@@ -87,6 +87,8 @@ object WidgetUpdater {
     fun start(app: MyMusicApp) {
         if (!WidgetSystem.isAvailable(app)) return
         app.appScope.launch(Dispatchers.Default) {
+            // 组件数据会多路观察 Room，等首帧后再开始，避免和启动抢数据库
+            delay(1_200)
             WidgetPreviews.publishIfNeeded(app)
             if (WidgetKind.entries.any { it.ids(app).isNotEmpty() }) ensureStarted(app)
         }

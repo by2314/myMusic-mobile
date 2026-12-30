@@ -1173,6 +1173,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            uiLaunched.first { it }
             // 正在放本地歌时改了“同名 .lrc 优先”或换了匹配：同一首歌重新取一次歌词，不用等下次播放
             // LocalLibrary 首次构造会建线程池并启动数据库观察，不能在 Main.immediate 里同步做
             val library = withContext(Dispatchers.Default) { app.localLibrary }

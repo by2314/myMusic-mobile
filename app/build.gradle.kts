@@ -24,7 +24,7 @@ val userKeystore = project.file(
 val hasReleaseKeystore = userKeystore.exists() || localKeystore.exists()
 
 // 安装包命名：软件名+版本号（与 myDV 一致）
-val appVersionName = "1.2"
+val appVersionName = "1.3"
 
 android {
     namespace = "com.github.mytv.music"

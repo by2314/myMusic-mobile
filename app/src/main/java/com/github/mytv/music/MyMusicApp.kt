@@ -58,6 +58,7 @@ import com.github.mytv.music.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -342,6 +343,9 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
         // 本地音乐库和上传队列首次构造要读偏好、检查点并启动数据库观察，放到后台线程不占启动主线程；
         // 同步层真正要用本地线索时会通过上面的委托按需创建 LocalLibrary
         appScope.launch(Dispatchers.Default) {
+            // 让首帧先落地：LocalLibrary / LocalUploads 首次构造会建 Room 观察与恢复队列，
+            // 延后一点再跑，不与启动首帧争数据库和 CPU；期间真正用到时会按需构造。
+            delay(1_500)
             localLibrary.onRefsChanged = { sync.onLocalChange() }
             // 本地音乐：启动后等一会儿做一遍增量扫描（没给权限、没加文件夹时什么都不做）
             localLibrary.startupScan()

@@ -593,9 +593,25 @@ class SettingsStore(
     @Volatile
     private var aiMigratedSettings: AiSettings? = null
 
-    private fun libraryPlaylistLastPlayedPrefs(values: Preferences): Map<String, Long> = runCatching {
-        json.decodeFromString<Map<String, Long>>(values[libraryPlaylistLastPlayedKey] ?: "{}")
-    }.getOrDefault(emptyMap()).filter { it.key.isNotBlank() && it.value > 0L }
+    /** 设置任意一项变化都会重跑整个 map；JSON 字段按原始字符串缓存，避免每次设置写入重复解析整张表。 */
+    private val jsonCacheLock = Any()
+    private val jsonCache = HashMap<String, Pair<String, Any>>()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> cachedJson(key: String, raw: String?, default: T, decoder: (String) -> T): T {
+        if (raw.isNullOrBlank()) return default
+        synchronized(jsonCacheLock) {
+            jsonCache[key]?.let { (cachedRaw, value) -> if (cachedRaw == raw) return value as T }
+        }
+        val decoded = runCatching { decoder(raw) }.getOrDefault(default)
+        synchronized(jsonCacheLock) { jsonCache[key] = raw to decoded }
+        return decoded
+    }
+
+    private fun libraryPlaylistLastPlayedPrefs(values: Preferences): Map<String, Long> =
+        cachedJson("libraryLastPlayed", values[libraryPlaylistLastPlayedKey], emptyMap()) { raw ->
+            json.decodeFromString<Map<String, Long>>(raw)
+        }.filter { it.key.isNotBlank() && it.value > 0L }
 
     // 设置解析（含多处 JSON 解码与 AI 密钥迁移检查）只在后台跑一次，所有订阅者共享同一份结果
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -615,8 +631,9 @@ class SettingsStore(
             aggregateListenWeights = values[aggregateListenWeightsKey],
             theme = values[themeKey] ?: "system",
             layoutMode = values[layoutModeKey] ?: "Auto",
-            cookies = runCatching { json.decodeFromString<Map<String, String>>(values[cookiesKey] ?: "{}") }
-                .getOrDefault(emptyMap()),
+            cookies = cachedJson("cookies", values[cookiesKey], emptyMap()) { raw ->
+                json.decodeFromString<Map<String, String>>(raw)
+            },
             favoriteSync = favoriteSyncPreferences(values[favoriteSyncKey]),
             favoriteSyncEnabled = values[favoriteSyncEnabledKey] ?: true,
             ai = try {
@@ -654,12 +671,12 @@ class SettingsStore(
             sodaSignerEnabled = values[sodaSignerEnabledKey] ?: true,
             thirdPartyLyrics = values[thirdPartyLyricsKey] ?: true,
             metadataFallback = values[metadataFallbackKey] ?: true,
-            aggregation = values[aggregationKey]?.takeIf { it.isNotBlank() }?.let { raw ->
-                runCatching { json.decodeFromString<AggregationSettings>(raw) }.getOrNull()
-            } ?: AggregationSettings(),
-            localMusic = values[localMusicKey]?.takeIf { it.isNotBlank() }?.let { raw ->
-                runCatching { json.decodeFromString<LocalMusicSettings>(raw) }.getOrNull()
-            } ?: LocalMusicSettings(),
+            aggregation = cachedJson("aggregation", values[aggregationKey], AggregationSettings()) { raw ->
+                json.decodeFromString<AggregationSettings>(raw)
+            },
+            localMusic = cachedJson("localMusic", values[localMusicKey], LocalMusicSettings()) { raw ->
+                json.decodeFromString<LocalMusicSettings>(raw)
+            },
             dynamicColor = values[dynamicColorKey] ?: false,
             reduceMotion = values[reduceMotionKey] ?: false,
             volumeNormalization = values[volumeNormalizationKey] ?: false,
@@ -720,13 +737,13 @@ class SettingsStore(
             equalizer = EqualizerSettings(
                 enabled = values[equalizerEnabledKey] ?: false,
                 presetId = values[equalizerPresetKey] ?: "flat",
-                customBands = runCatching {
-                    json.decodeFromString<List<EqBandSetting>>(values[equalizerBandsKey] ?: "[]")
-                }.getOrDefault(emptyList()),
+                customBands = cachedJson("equalizerBands", values[equalizerBandsKey], emptyList()) { raw ->
+                    json.decodeFromString<List<EqBandSetting>>(raw)
+                },
             ),
-            searchHistory = runCatching {
-                json.decodeFromString<List<String>>(values[searchHistoryKey] ?: "[]")
-            }.getOrDefault(emptyList()),
+            searchHistory = cachedJson("searchHistory", values[searchHistoryKey], emptyList()) { raw ->
+                json.decodeFromString<List<String>>(raw)
+            },
             lastUpdateCheck = values[lastUpdateCheckKey] ?: 0L,
             // 旧版“系统取色”开关迁移为“系统壁纸”配色来源
             colorSource = values[colorSourceKey]
@@ -817,12 +834,10 @@ class SettingsStore(
     suspend fun playbackIslandMode(value: PlaybackIslandMode) =
         context.dataStore.edit { it[playbackIslandModeKey] = value.name }
 
-    private fun floatingLyricsStylePrefs(values: Preferences): FloatingLyricsStyle {
-        val raw = values[floatingLyricsStyleKey]?.takeIf { it.isNotBlank() } ?: return FloatingLyricsStyle()
-        return runCatching {
+    private fun floatingLyricsStylePrefs(values: Preferences): FloatingLyricsStyle =
+        cachedJson("floatingLyricsStyle", values[floatingLyricsStyleKey], FloatingLyricsStyle()) { raw ->
             migrateFloatingLyricsStyle(json.decodeFromString<FloatingLyricsStyle>(raw))
-        }.getOrDefault(FloatingLyricsStyle())
-    }
+        }
 
     /** 在同一次 edit 里合并样式改动，避免连续调整不同选项时互相覆盖。 */
     suspend fun floatingLyricsStyle(transform: (FloatingLyricsStyle) -> FloatingLyricsStyle) = context.dataStore.edit {
@@ -1141,22 +1156,22 @@ class SettingsStore(
     private fun lyricStagePrefs(values: Preferences) = LyricStagePrefs(
         visualizer = values[lyricVisualizerKey] ?: "classic",
         auto = LyricAutoSwitch.entries.firstOrNull { it.name == values[lyricVisualizerAutoKey] } ?: LyricAutoSwitch.Fixed,
-        tempoRules = values[lyricTempoRulesKey]?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { json.decodeFromString<List<TempoRule>>(raw) }.getOrNull()
-        }?.takeIf { it.size == DefaultTempoRules.size } ?: DefaultTempoRules,
+        tempoRules = cachedJson("tempoRules", values[lyricTempoRulesKey], DefaultTempoRules) { raw ->
+            json.decodeFromString<List<TempoRule>>(raw)
+        }.takeIf { it.size == DefaultTempoRules.size } ?: DefaultTempoRules,
         spectrum = values[lyricSpectrumKey] ?: false,
         spectrumStyle = StageSpectrumStyle.entries.firstOrNull { it.name == values[lyricSpectrumStyleKey] } ?: StageSpectrumStyle.Flow,
         backdrop = StageBackdropStyle.entries.firstOrNull { it.name == values[lyricStageBackdropKey] } ?: StageBackdropStyle.Latent,
-        nomand = values[lyricNomandKey]?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { json.decodeFromString<NomandBackdropPrefs>(raw) }.getOrNull()
-        }?.sanitized() ?: NomandBackdropPrefs(),
+        nomand = cachedJson("nomand", values[lyricNomandKey], NomandBackdropPrefs()) { raw ->
+            json.decodeFromString<NomandBackdropPrefs>(raw)
+        }.sanitized(),
         subline = LyricSubline.entries.firstOrNull { it.name == values[lyricSublineKey] } ?: LyricSubline.Translation,
-        pluginSettings = values[lyricPluginSettingsKey]?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { json.decodeFromString<Map<String, Map<String, String>>>(raw) }.getOrNull()
-        }.orEmpty(),
-        pins = values[lyricVisualizerPinsKey]?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrNull()
-        }.orEmpty(),
+        pluginSettings = cachedJson("lyricPluginSettings", values[lyricPluginSettingsKey], emptyMap()) { raw ->
+            json.decodeFromString<Map<String, Map<String, String>>>(raw)
+        },
+        pins = cachedJson("lyricVisualizerPins", values[lyricVisualizerPinsKey], emptyMap()) { raw ->
+            json.decodeFromString<Map<String, String>>(raw)
+        },
         hintSeen = values[lyricHintSeenKey] ?: false,
         randomPool = decodeStringSet(values[lyricRandomPoolKey]),
         recentColors = decodeStringList(values[lyricRecentColorsKey]).take(RECENT_COLORS_LIMIT),
@@ -1276,7 +1291,7 @@ class SettingsStore(
     }
 
     private fun favoriteSyncPreferences(raw: String?): Map<String, FavoriteSyncPreference> =
-        runCatching { json.decodeFromString<Map<String, FavoriteSyncPreference>>(raw ?: "{}") }.getOrDefault(emptyMap())
+        cachedJson("favoriteSync", raw, emptyMap()) { json.decodeFromString<Map<String, FavoriteSyncPreference>>(it) }
 
     private fun aiSettingsPreferences(raw: String?): AiSettings {
         if (raw.isNullOrBlank()) return AiSettings()
