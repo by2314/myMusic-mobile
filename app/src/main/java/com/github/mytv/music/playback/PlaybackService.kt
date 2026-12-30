@@ -11,6 +11,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.CacheDataSource
@@ -651,6 +652,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackIslandService.stop(this)
         AudioFormatStatus.publish(null)
         handler.removeCallbacks(foregroundGuard)
+        UsbBitPerfectAudioTrackProvider.clear(this)
         crossfade?.release()
         crossfade = null
         (application as? MyMusicApp)?.sleepTimer?.detach()
@@ -883,6 +885,11 @@ private class RhythmRenderersFactory(
             // Media3 1.11 默认给 PCM 固定 500ms 的 AudioTrack 缓冲，会把输出延迟拉长；
             // 这里按设备最小缓冲 4 倍自适应收口到 90–250ms，蓝牙等高要求设备仍保留余量，系统要求更高时再放大。
             .setAudioTrackBufferSizeProvider(audioTrackBufferSizeProvider)
+            // Android 14+ USB DAC：匹配到 bit-perfect mixer 时绕过系统混音重采样直接送 DAC
+            .setAudioTrackProvider(
+                // 只让当前正在出声的那一路改 DAC 首选 mixer，交叉淡化预载的一路不碰
+                UsbBitPerfectAudioTrackProvider(context, allowed = { analyzer.isActiveSource(source) }),
+            )
             .setAudioProcessors(processors)
             .build()
         // 高解析 PCM 的浮点输出分支不跑自定义处理器链，外面包一层补上；16bit/直通原样转发
@@ -927,10 +934,22 @@ private class RhythmRenderersFactory(
         eventListener: AudioRendererEventListener,
         out: ArrayList<Renderer>,
     ) {
+        // 无损编码统一交给扩展解码器：厂商 MediaCodec 的 FLAC/ALAC 在请求浮点输出时可能
+        // 截成 16bit、输出异常甚至中途崩溃（参考 PixelPlayer 的 AudioDecoderPolicy）。
+        // FLAC 走内嵌 libFLAC（24bit 原样），ALAC 走 FFmpeg（直接输出 float），保住最高解析。
+        val losslessAwareSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            if (mimeType.equals(MimeTypes.AUDIO_FLAC, ignoreCase = true) ||
+                mimeType.equals(MimeTypes.AUDIO_ALAC, ignoreCase = true)
+            ) {
+                emptyList()
+            } else {
+                mediaCodecSelector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+            }
+        }
         super.buildAudioRenderers(
             context,
             extensionRendererMode,
-            mediaCodecSelector,
+            losslessAwareSelector,
             enableDecoderFallback,
             audioSink,
             eventHandler,
