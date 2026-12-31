@@ -78,12 +78,15 @@ import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.github.mytv.music.CrashReport
 import com.github.mytv.music.CrashReporter
+import com.github.mytv.music.data.LyricFontPrefs
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.TopList
 import com.github.mytv.music.data.update.UpdatePrompt
@@ -173,6 +176,59 @@ private sealed interface PendingNav {
     data class Detail(val base: String, val key: String) : PendingNav
 }
 
+/** 根壳只观察这些字段：歌词原文、队列位置、播放进度变化不再触发整个外壳重组。 */
+private data class ShellState(
+    val layout: com.github.mytv.music.ui.theme.LayoutMode,
+    val hiddenTabs: Set<String>,
+    val startupTab: String,
+    val swipe: com.github.mytv.music.data.SwipePrefs,
+    val error: String,
+    val deepLink: String,
+    val playbackNotice: String,
+    val playerOpen: Boolean,
+    val posterOpen: Boolean,
+    val hasCurrent: Boolean,
+    val lyricFonts: LyricFontPrefs,
+    val qualityPickerOpen: Boolean,
+    val currentSong: Song?,
+    val currentSourceProviderId: String?,
+    val currentTrackFirstSourceSong: Song?,
+    val sourcePickerOpen: Boolean,
+    val mergeTrack: com.github.mytv.music.aggregate.CanonicalTrack?,
+    val providers: List<com.github.mytv.music.data.ProviderInfo>,
+    val canonicalQueue: List<com.github.mytv.music.aggregate.CanonicalTrack>,
+) {
+    companion object {
+        fun from(s: MusicUiState) = ShellState(
+            layout = s.appearance.layout,
+            hiddenTabs = s.hiddenTabs,
+            startupTab = s.startupTab,
+            swipe = s.swipe,
+            error = s.error,
+            deepLink = s.deepLink,
+            playbackNotice = s.playbackNotice,
+            playerOpen = s.playerOpen,
+            posterOpen = s.posterOpen,
+            hasCurrent = s.current != null,
+            lyricFonts = s.lyricFonts,
+            qualityPickerOpen = s.qualityPicker.open,
+            currentSong = s.current,
+            currentSourceProviderId = s.currentSource?.providerId,
+            currentTrackFirstSourceSong = s.currentTrack?.sources?.firstOrNull()?.song,
+            sourcePickerOpen = s.sourcePickerTrack != null,
+            mergeTrack = s.mergeTrack,
+            providers = s.providers,
+            canonicalQueue = s.canonicalQueue,
+        )
+    }
+}
+
+/** 只在需要整份 MusicUiState 的子块内部订阅，让高频状态变化只重组这一小块。 */
+@Composable
+private fun WithFullState(model: MusicViewModel, content: @Composable (MusicUiState) -> Unit) {
+    content(model.state.collectAsState().value)
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MyMusicApp(model: MusicViewModel) {
@@ -183,10 +239,12 @@ fun MyMusicApp(model: MusicViewModel) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         return
     }
-    val state by model.state.collectAsState()
+    // 只订阅外壳用到的字段；经 distinctUntilChanged 去重后，进度、歌词原文更新不再带着外壳重组
+    val shell by remember(model) {
+        model.state.map { ShellState.from(it) }.distinctUntilChanged()
+    }.collectAsState(initial = ShellState.from(model.state.value))
     val favoritesState = model.favorites.collectAsState()
     val favorites by favoritesState
-    val search by model.searchState.collectAsState()
     val sleep by model.sleepTimer.collectAsState()
     // 不在这里读 value：进度每 100ms 变一次，读了会让整棵界面跟着重组
     val position = model.position.collectAsState()
@@ -213,7 +271,7 @@ fun MyMusicApp(model: MusicViewModel) {
     val pendingPermission = harnessUiState?.pendingPermission
     val snackbar = remember { SnackbarHostState() }
     val nav = rememberNavController()
-    val window = rememberAppWindow(state.appearance.layout)
+    val window = rememberAppWindow(shell.layout)
     // 减少动画设置同时控制页面转场
     val reduceMotion = LocalAppearance.current.reduceMotion
     // 播放页打开时它自己上报底部控件区的高度，更新胶囊读它让开
@@ -222,14 +280,14 @@ fun MyMusicApp(model: MusicViewModel) {
     val pageChrome = remember { PageChromeScheme() }
     val selectionChrome = remember { SelectionChrome() }
     // 导航栏里可见的入口（设置里可以隐藏）；启动页只在建图时定一次，切走的 tab 由返回栈同步
-    val visibleTabs = remember(state.hiddenTabs) { visibleTopTabs(state.hiddenTabs) }
-    val startupTab = startupTabFor(state.startupTab, state.hiddenTabs)
+    val visibleTabs = remember(shell.hiddenTabs) { visibleTopTabs(shell.hiddenTabs) }
+    val startupTab = startupTabFor(shell.startupTab, shell.hiddenTabs)
     var selectedTab by rememberSaveable { mutableStateOf(startupTab.route) }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     var timerOpen by rememberSaveable { mutableStateOf(false) }
     // 列表左右滑：收藏 / 下载状态包成 State 交给滑开的那一行自己读，平时列表不跟着下载进度重组
     val downloadsState = model.downloads.collectAsState()
-    val swipePrefs = rememberUpdatedState(state.swipe)
+    val swipePrefs = rememberUpdatedState(shell.swipe)
     val screenReader = rememberUpdatedState(rememberScreenReaderOn())
     var swipePlaylistSong by remember { mutableStateOf<Song?>(null) }
     // 推荐卡「手动选择」：运行时创建后常驻收集，收到歌曲就打开加歌面板
@@ -473,18 +531,18 @@ fun MyMusicApp(model: MusicViewModel) {
             }
         }
     }
-    LaunchedEffect(state.error) {
-        val message = state.error
+    LaunchedEffect(shell.error) {
+        val message = shell.error
         if (message.isNotBlank()) {
             snackbar.showSnackbar(message)
             actions.clearError()
         }
     }
     // 播放页打开时换源结果写在音源 chip 下面；播放页没打开、或者需要用户决定（去平台打开）时才用 Snackbar
-    LaunchedEffect(state.deepLink, state.playbackNotice, state.playerOpen) {
-        val message = state.playbackNotice
+    LaunchedEffect(shell.deepLink, shell.playbackNotice, shell.playerOpen) {
+        val message = shell.playbackNotice
         if (message.isBlank()) return@LaunchedEffect
-        if (state.deepLink.isNotBlank()) {
+        if (shell.deepLink.isNotBlank()) {
             val result = snackbar.showSnackbar(
                 message = message,
                 actionLabel = "在平台打开",
@@ -495,7 +553,7 @@ fun MyMusicApp(model: MusicViewModel) {
             )
             if (result == SnackbarResult.ActionPerformed) actions.openDeepLink()
             actions.clearNotice()
-        } else if (!state.playerOpen) {
+        } else if (!shell.playerOpen) {
             snackbar.showSnackbar(message)
             actions.clearNotice()
         }
@@ -508,20 +566,20 @@ fun MyMusicApp(model: MusicViewModel) {
     val overlayBottom = when {
         // 多选菜单与 MiniPlayer 同槽位；无播放进入时也按「Dock + 贴底导航」让位。
         window.isPhone -> phoneOverlayHeight(
-            hasMini = selectionDock != null || (state.current != null && !hideMiniPlayer),
-            dockedNavOnly = hideMiniPlayer && selectionDock == null && state.current != null,
+            hasMini = selectionDock != null || (shell.hasCurrent && !hideMiniPlayer),
+            dockedNavOnly = hideMiniPlayer && selectionDock == null && shell.hasCurrent,
         ) + navInset
         // 横屏和没有固定侧栏的宽页使用悬浮 Dock，原底部播放条此时不再占一排。
         selectionDock != null -> BottomPlayerBarHeight + navInset
-        window.showBottomPlayerBar && state.current != null && !hideMiniPlayer -> 0.dp
+        window.showBottomPlayerBar && shell.hasCurrent && !hideMiniPlayer -> 0.dp
         else -> navInset
     }
-    val playerVisible = state.playerOpen && state.current != null
+    val playerVisible = shell.playerOpen && shell.hasCurrent
     // 队列海报墙在主界面之上、播放页之下；播放页可以盖在墙上，关掉回到墙
-    val posterVisible = state.posterOpen && state.current != null
+    val posterVisible = shell.posterOpen && shell.hasCurrent
     // K 歌整页盖在最上面：底下的主界面、海报墙、播放页都算被挡住，不拿焦点也不接遥控器
     val karaokeStage by com.github.mytv.music.playback.karaoke.Karaoke.state.collectAsState()
-    val karaokeVisible = karaokeStage.stage && state.current != null
+    val karaokeVisible = karaokeStage.stage && shell.hasCurrent
     val covered = playerVisible || posterVisible || karaokeVisible
     // 这三页都没有输入框，盖上来时把底下还聚焦着的搜索框收掉：输入法留着会把窗口压到约 500dp，
     // 播放页仍按满屏排（最小约 640dp），封面、歌名、歌词和按钮组会叠在一起。
@@ -540,15 +598,15 @@ fun MyMusicApp(model: MusicViewModel) {
         playerVisible ->
             (navInset) + with(LocalDensity.current) { playerChrome.bottomPx.toDp() }
         posterVisible -> navInset + PosterWallBottomChrome
-        window.showBottomPlayerBar && state.current != null && selectionDock == null && !hideMiniPlayer -> BottomPlayerBarHeight + navInset
+        window.showBottomPlayerBar && shell.hasCurrent && selectionDock == null && !hideMiniPlayer -> BottomPlayerBarHeight + navInset
         else -> overlayBottom
     }
     // 播放页还在组合里（含退场动画）：墙等它完全退场再拿遥控器焦点（播放页的焦点组退场途中不放焦点出去）
     val playerComposed = remember { mutableStateOf(false) }
     val enterSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val exitSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val lyricFont by produceState<LyricFontRuntime?>(null, state.lyricFonts) {
-        value = withContext(Dispatchers.IO) { LyricFonts.resolve(context, state.lyricFonts) }
+    val lyricFont by produceState<LyricFontRuntime?>(null, shell.lyricFonts) {
+        value = withContext(Dispatchers.IO) { LyricFonts.resolve(context, shell.lyricFonts) }
     }
 
     CompositionLocalProvider(
@@ -634,27 +692,33 @@ fun MyMusicApp(model: MusicViewModel) {
                         ) {
                             CompositionLocalProvider(LocalCoverVisibilityScope provides this) {
                                 ShellChromeTheme(pageChrome) {
-                                    PhoneBottomBar(
-                                        state = state,
-                                        position = position,
-                                        selected = selectedTab,
-                                        actions = actions,
-                                        onSelect = ::openTab,
-                                        onOpenQueue = { queueOpen = true },
-                                        showMiniPlayer = !hideMiniPlayer,
-                                    )
+                                    WithFullState(model) { full ->
+                                        PhoneBottomBar(
+                                            state = full,
+                                            position = position,
+                                            selected = selectedTab,
+                                            actions = actions,
+                                            onSelect = ::openTab,
+                                            onOpenQueue = { queueOpen = true },
+                                            showMiniPlayer = !hideMiniPlayer,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                    if (window.showBottomPlayerBar && state.current != null && selectionDock == null && !hideMiniPlayer) {
+                    if (window.showBottomPlayerBar && shell.hasCurrent && selectionDock == null && !hideMiniPlayer) {
                         ShellChromeTheme(pageChrome) {
-                            BottomPlayerBar(state, position, actions, onOpenQueue = { queueOpen = true }, visible = !covered)
+                            WithFullState(model) { full ->
+                                BottomPlayerBar(full, position, actions, onOpenQueue = { queueOpen = true }, visible = !covered)
+                            }
                         }
                     }
                 }
                 if (window.showNowPlayingPane) {
-                    NowPlayingPane(state, position, favorites, actions, onOpenQueue = { queueOpen = true }, onOpenTimer = { timerOpen = true }, sleep = sleep, visible = !covered)
+                    WithFullState(model) { full ->
+                        NowPlayingPane(full, position, favorites, actions, onOpenQueue = { queueOpen = true }, onOpenTimer = { timerOpen = true }, sleep = sleep, visible = !covered)
+                    }
                 }
             }
             AnimatedVisibility(
@@ -664,16 +728,18 @@ fun MyMusicApp(model: MusicViewModel) {
             ) {
                 PlayerTheme {
                     val playlists by model.localPlaylists.collectAsState()
-                    PosterWallScreen(
-                        state = state,
-                        position = position,
-                        favorites = favorites,
-                        playlists = playlists,
-                        actions = actions,
-                        active = !playerVisible && !karaokeVisible,
-                        focusReady = { !playerComposed.value },
-                        onOpenQueue = { queueOpen = true },
-                    )
+                    WithFullState(model) { full ->
+                        PosterWallScreen(
+                            state = full,
+                            position = position,
+                            favorites = favorites,
+                            playlists = playlists,
+                            actions = actions,
+                            active = !playerVisible && !karaokeVisible,
+                            focusReady = { !playerComposed.value },
+                            onOpenQueue = { queueOpen = true },
+                        )
+                    }
                 }
             }
             AnimatedVisibility(
@@ -688,21 +754,23 @@ fun MyMusicApp(model: MusicViewModel) {
                 }
                 CompositionLocalProvider(LocalCoverVisibilityScope provides this) {
                 PlayerTheme {
-                    PlayerScreen(
-                        state = state,
-                        position = position,
-                        favorites = favorites,
-                        sleep = sleep,
-                        actions = actions,
-                        onClose = { actions.closePlayer() },
-                        onOpenQueue = { queueOpen = true },
-                        onOpenTimer = { timerOpen = true },
-                        // K 歌整页盖在上面时播放页也算被挡住：不进环境模式、不抢焦点，否则遥控器的上键落到底下切了歌
-                        sheetOpen = queueOpen || timerOpen || state.qualityPicker.open ||
-                            karaokeVisible || com.github.mytv.music.ui.karaoke.KaraokeUi.sheetOpen,
-                        lyricsRequest = lyricsRequest,
-                        onLyricsRequestHandled = model::consumeLyricsView,
-                    )
+                    WithFullState(model) { full ->
+                        PlayerScreen(
+                            state = full,
+                            position = position,
+                            favorites = favorites,
+                            sleep = sleep,
+                            actions = actions,
+                            onClose = { actions.closePlayer() },
+                            onOpenQueue = { queueOpen = true },
+                            onOpenTimer = { timerOpen = true },
+                            // K 歌整页盖在上面时播放页也算被挡住：不进环境模式、不抢焦点，否则遥控器的上键落到底下切了歌
+                            sheetOpen = queueOpen || timerOpen || full.qualityPicker.open ||
+                                karaokeVisible || com.github.mytv.music.ui.karaoke.KaraokeUi.sheetOpen,
+                            lyricsRequest = lyricsRequest,
+                            onLyricsRequestHandled = model::consumeLyricsView,
+                        )
+                    }
                 }
                 }
             }
@@ -712,7 +780,7 @@ fun MyMusicApp(model: MusicViewModel) {
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
-                PlayerTheme { com.github.mytv.music.ui.karaoke.KaraokeScreen(state, position, actions) }
+                PlayerTheme { WithFullState(model) { full -> com.github.mytv.music.ui.karaoke.KaraokeScreen(full, position, actions) } }
             }
             // 放在播放页之上：播放页打开时的错误、“在平台打开”等提示也要看得见；同时让开底部播放条。
             // 分类进度和 Snackbar 上下叠在同一个底部居中区，同时出现时也不重叠
@@ -722,7 +790,7 @@ fun MyMusicApp(model: MusicViewModel) {
                         playerVisible -> navInset
                         // 让开海报墙右下角的定位和设置按钮
                         posterVisible -> navInset + PosterWallBottomChrome
-                        window.showBottomPlayerBar && state.current != null && selectionDock == null && !hideMiniPlayer -> BottomPlayerBarHeight + navInset
+                        window.showBottomPlayerBar && shell.hasCurrent && selectionDock == null && !hideMiniPlayer -> BottomPlayerBarHeight + navInset
                         else -> overlayBottom
                     },
                 ),
@@ -736,10 +804,10 @@ fun MyMusicApp(model: MusicViewModel) {
         }
 
         if (queueOpen) {
-            PlayerTheme { QueueSheet(state, actions, onDismiss = { queueOpen = false }) }
+            PlayerTheme { WithFullState(model) { full -> QueueSheet(full, actions, onDismiss = { queueOpen = false }) } }
         }
         if (timerOpen) {
-            PlayerTheme { SleepTimerSheet(state, sleep, actions, onDismiss = { timerOpen = false }) }
+            PlayerTheme { WithFullState(model) { full -> SleepTimerSheet(full, sleep, actions, onDismiss = { timerOpen = false }) } }
         }
         pendingPermission?.let { request ->
             harness?.let { runtime -> HarnessPermissionDialog(request, runtime) }
@@ -760,7 +828,7 @@ fun MyMusicApp(model: MusicViewModel) {
         }
         // 伴唱面板：播放页工具栏、电视控制条、K 歌页共用
         if (com.github.mytv.music.ui.karaoke.KaraokeUi.sheetOpen) {
-            state.current?.let { song ->
+            shell.currentSong?.let { song ->
                 PlayerTheme {
                     com.github.mytv.music.ui.karaoke.VocalSheet(song, onDismiss = { com.github.mytv.music.ui.karaoke.KaraokeUi.sheetOpen = false })
                 }
@@ -770,13 +838,13 @@ fun MyMusicApp(model: MusicViewModel) {
         swipePlaylistSong?.let { song ->
             AddToPlaylistSheet(
                 song = song,
-                providers = state.providers,
+                providers = shell.providers,
                 actions = actions,
                 defaultGroup = defaultPlaylistGroup(
                     song = song,
-                    currentSong = state.current,
-                    currentSourceId = state.currentSource?.providerId,
-                    primarySong = state.currentTrack?.sources?.firstOrNull()?.song,
+                    currentSong = shell.currentSong,
+                    currentSourceId = shell.currentSourceProviderId,
+                    primarySong = shell.currentTrackFirstSourceSong,
                 ),
                 onDismiss = { swipePlaylistSong = null },
             )
@@ -794,16 +862,23 @@ fun MyMusicApp(model: MusicViewModel) {
             onOpenAccounts = { openSettings("settings/accounts") },
             onConnectWebDav = { navigateRoute(com.github.mytv.music.ui.local.localWebDavRoute(app)) { launchSingleTop = true } },
         )
-        if (state.qualityPicker.open) {
-            if (covered) PlayerTheme { QualityPickerSheet(state, actions) } else QualityPickerSheet(state, actions)
+        if (shell.qualityPickerOpen) {
+            WithFullState(model) { full ->
+                if (covered) PlayerTheme { QualityPickerSheet(full, actions) } else QualityPickerSheet(full, actions)
+            }
         }
-        if (state.sourcePickerTrack != null) {
-            // 从播放页、海报墙打开时沿用它们的深色配色
-            if (covered) PlayerTheme { SourcePickerSheet(state, actions) } else SourcePickerSheet(state, actions)
+        if (shell.sourcePickerOpen) {
+            WithFullState(model) { full ->
+                // 从播放页、海报墙打开时沿用它们的深色配色
+                if (covered) PlayerTheme { SourcePickerSheet(full, actions) } else SourcePickerSheet(full, actions)
+            }
         }
-        state.mergeTrack?.let { track ->
-            val candidates = remember(search.aggregateGroups, state.canonicalQueue, track.id) {
-                (search.aggregateGroups + state.canonicalQueue)
+        shell.mergeTrack?.let { track ->
+            val searchGroups by remember(model) {
+                model.searchState.map { it.aggregateGroups }.distinctUntilChanged()
+            }.collectAsState(initial = model.searchState.value.aggregateGroups)
+            val candidates = remember(searchGroups, shell.canonicalQueue, track.id) {
+                (searchGroups + shell.canonicalQueue)
                     .distinctBy { it.id }
                     .filterNot { it.id == track.id }
             }

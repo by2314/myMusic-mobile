@@ -756,8 +756,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
-        /** 下一首预加载到 Media3 同一套缓存里的时长：够切歌直接出声即可。 */
-        const val PRELOAD_AHEAD_US = 5_000_000L
+        /** 下一首预加载到 Media3 同一套缓存里的时长：10 秒让切歌首屏缓冲足够厚，抗弱网首段抖动。 */
+        const val PRELOAD_AHEAD_US = 10_000_000L
 
         private val MEDIA_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -847,14 +847,8 @@ private class RhythmRenderersFactory(
     private val crossfadeParams: CrossfadeParams,
     private val modeProvider: () -> AudioOutputMode,
 ) : DefaultRenderersFactory(context) {
-    // 仅 PCM 路径使用：按设备最小缓冲 4 倍自适应收口到 150–350ms；兼顾起播延迟与蓝牙/高码率抗欠载；直通 250ms 保持默认
-    @Suppress("DEPRECATION")
-    private val audioTrackBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-        .setPcmBufferMultiplicationFactor(4)
-        .setMinPcmBufferDurationUs(150_000)
-        .setMaxPcmBufferDurationUs(350_000)
-        .setPassthroughBufferDurationUs(250_000)
-        .build()
+    // 仅 PCM 路径使用：有线/扬声器 150–350ms（最小缓冲 4 倍）、蓝牙 300–600ms（6 倍）、96kHz+ 200–500ms；直通 250ms
+    private val audioTrackBufferSizeProvider = RouteAwareAudioTrackBufferSizeProvider(context)
 
     init {
         // 24/32bit/float PCM 保持高解析输出；倍速/音调走 AudioTrack 参数，浮点分支跳过 Sonic 也能生效
@@ -881,7 +875,7 @@ private class RhythmRenderersFactory(
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
             // Media3 1.11 默认给 PCM 固定 500ms 的 AudioTrack 缓冲，会把输出延迟拉长；
-            // 这里按设备最小缓冲 4 倍自适应收口到 150–350ms，蓝牙/高解析等高要求设备留足余量，避免欠载卡顿。
+            // 这里按输出路由分档（有线/扬声器 150–350ms、蓝牙 300–600ms、96kHz+ 200–500ms），兼顾低延迟与抗欠载。
             .setAudioTrackBufferSizeProvider(audioTrackBufferSizeProvider)
             // Android 14+ USB DAC：匹配到 bit-perfect mixer 时绕过系统混音重采样直接送 DAC
             .setAudioTrackProvider(

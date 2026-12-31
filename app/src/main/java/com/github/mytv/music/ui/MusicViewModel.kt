@@ -253,6 +253,7 @@ import com.github.mytv.music.data.ai.undoAiCloudTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import com.github.mytv.music.playback.NextStreamPreheat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -1285,7 +1286,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 浏览类网络请求统一限时：单个平台挂住不能一直占着页面的加载态。 */
     private suspend fun <T> browseRequest(block: suspend () -> T): Result<T> = try {
-        Result.success(withTimeoutOrNull(BROWSE_TIMEOUT_MS) { block() } ?: throw IllegalStateException("加载超时"))
+        Result.success(
+            withContext(Dispatchers.IO) { withTimeoutOrNull(BROWSE_TIMEOUT_MS) { block() } }
+                ?: throw IllegalStateException("加载超时"),
+        )
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (error: Exception) {
@@ -1911,7 +1915,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         directPlayJob = viewModelScope.launch {
             val cookie = cookieFor(providerId)
             val modes = current.listenModes.ifEmpty {
-                val loaded = runCatching { app.repository.listeningModes(providerId, cookie) }.getOrElse {
+                val loaded = browseRequest { app.repository.listeningModes(providerId, cookie) }.getOrElse {
                     if (it is CancellationException) throw it
                     _playlists.update { state -> state.copy(quickListenStarting = false) }
                     message(it.message ?: "听歌模式读取失败", error = true)
@@ -1966,7 +1970,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         openPlayer: Boolean = true,
     ): String? {
         val generation = beginPlaybackStart()
-        val songs = runCatching { app.repository.listeningModeSongs(providerId, cookie, mode) }.getOrElse {
+        val songs = browseRequest { app.repository.listeningModeSongs(providerId, cookie, mode) }.getOrElse {
             if (it is CancellationException) throw it
             return it.message ?: "听歌模式读取失败"
         }
@@ -2274,7 +2278,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch {
-            val result = runCatching { app.repository.categories(providerId, cookieFor(providerId)) }
+            val result = browseRequest { app.repository.categories(providerId, cookieFor(providerId)) }
             if (!_playlists.value.allSources) return@launch
             result.onSuccess { categories ->
                 crossCategorySources[providerId] = ProviderCategories(providerId, provider.name, categories)
@@ -2817,7 +2821,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         collectionJobs[key]?.cancel()
         collectionJobs[key] = viewModelScope.launch {
             val keyword = listOf(name, splitArtistNames(artist).firstOrNull().orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
-            val found = runCatching { app.repository.searchAlbums(source, cookieFor(source), keyword) }
+            val found = browseRequest { app.repository.searchAlbums(source, cookieFor(source), keyword) }
                 .getOrElse {
                     if (it is CancellationException) throw it
                     emptyList()
@@ -3100,7 +3104,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val result = if (cached != null && System.currentTimeMillis() - cached.at < BROWSE_CACHE_MS) {
                 Result.success(cached.items)
             } else {
-                runCatching { app.repository.categoryPlaylists(providerId, cookieFor(providerId), categoryId, page, 30) }
+                browseRequest { app.repository.categoryPlaylists(providerId, cookieFor(providerId), categoryId, page, 30) }
             }
             if (generation != categoryGeneration) return@launch
             val latest = _playlists.value
@@ -3142,7 +3146,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val source = chart.source.ifBlank { _charts.value.providerId.ifBlank { settingsState.value.provider } }
         directPlayJob?.cancel()
         directPlayJob = viewModelScope.launch {
-            val songs = runCatching { app.repository.topListSongs(source, cookieFor(source), chart.id) }
+            val songs = browseRequest { app.repository.topListSongs(source, cookieFor(source), chart.id) }
                 .getOrElse {
                     if (it is CancellationException) throw it
                     message(it.message ?: "榜单读取失败", error = true)
@@ -3161,7 +3165,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val source = playlist.source.ifBlank { settingsState.value.provider }
         directPlayJob?.cancel()
         directPlayJob = viewModelScope.launch {
-            val songs = runCatching {
+            val songs = browseRequest {
                 if (album) app.repository.albumSongs(source, cookieFor(source), playlist.id)
                 else app.repository.playlistSongs(source, cookieFor(source), playlist.id)
             }.getOrElse {
@@ -4457,7 +4461,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _librarySearch.value = LibrarySearchUiState(query = value, loading = true)
         viewModelScope.launch {
             val providerId = providerId?.takeIf { it.isNotBlank() } ?: settingsState.value.provider
-            val result = runCatching { app.repository.searchSongs(providerId, cookieFor(providerId), value) }
+            val result = browseRequest { app.repository.searchSongs(providerId, cookieFor(providerId), value) }
             if (generation != librarySearchGeneration) return@launch
             _librarySearch.value = LibrarySearchUiState(
                 query = value,
@@ -5969,7 +5973,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         origin: PlaybackOrigin? = null,
     ) {
         val generation = beginPlaybackStart()
-        viewModelScope.launch {
+        pendingStartJob = viewModelScope.launch {
             // 整队列规范化 + 首选来源映射是纯 CPU/内存计算，不能放在点击线程
             val (selected, ordered, resolvedOrigin) = withContext(Dispatchers.Default) {
                 val next = newQueue(song, queue)
@@ -6001,8 +6005,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 取消尚未装入播放器的聚合起播；已经在播的队列等新队列成功装入才结束。 */
+    private var pendingStartJob: Job? = null
+
     private fun beginPlaybackStart(): Long {
         if (aggregateActiveFeed == null && aggregateFeedJob?.isActive == true) stopAggregateListen()
+        // 用户点了新歌：旧队列还没解析完的起播任务和当前正在等的切歌解析立即作废，
+        // 不让上一笔慢平台请求继续占用网络、洛雪引擎或挂起播放器切换。
+        pendingStartJob?.cancel()
+        queueResolveJob?.cancel()
+        prefetchJob?.cancel()
         return ++playbackStartGeneration
     }
 
@@ -6029,7 +6040,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playbackOrigin: PlaybackOrigin? = null,
     ) {
         val generation = beginPlaybackStart()
-        viewModelScope.launch { startTrack(track, queue, pinnedProvider, openPlayer, playbackOrigin, generation = generation) }
+        pendingStartJob = viewModelScope.launch { startTrack(track, queue, pinnedProvider, openPlayer, playbackOrigin, generation = generation) }
     }
 
     /** 解析 [track] 并把整份队列装进播放器开播；装上了返回 true。 */
@@ -7081,6 +7092,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** 从队列里第 [index] 首开始放：只 seekTo，不换队列，所以不会清掉听歌模式的续流，也不会自动弹出播放页。 */
     fun playQueueIndex(index: Int) {
         if (index !in base.value.queue.indices) return
+        if (index != controller?.currentMediaItemIndex) prefetchJob?.cancel()
         if (dormant != null && (controller?.mediaItemCount ?: 0) == 0) {
             launchResume(index, 0L)
             return
@@ -7733,6 +7745,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var notifLyricsKey: String? = null
+    private var notifClearedOffKey: String? = null
     private var notifLyricLines: List<LyricLine> = emptyList()
 
     /**
@@ -7776,11 +7789,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             updateNotificationMetadata(item, resolveNotificationLyricsMetadata(mode, song.title, song.artist, null))
             return
         }
-        // 普通 Android 且没开媒体条歌词时不解析歌词；Flyme 不受媒体条替换模式开关影响。
+        // 普通 Android 且没开媒体条歌词时不解析歌词、也不重复重建媒体通知；Flyme 不受媒体条替换模式开关影响。
         if (mode == NotificationLyricsMode.Off && !flymeLyrics.supported) {
-            updateNotificationMetadata(item, resolveNotificationLyricsMetadata(mode, song.title, song.artist, null))
+            if (notifClearedOffKey != item.mediaId) {
+                notifClearedOffKey = item.mediaId
+                updateNotificationMetadata(item, resolveNotificationLyricsMetadata(mode, song.title, song.artist, null))
+            }
             return
         }
+        notifClearedOffKey = null
         // 按歌词文字设置拆双语、简转繁（罗马音这里用不上）；转换放后台，算好之前先清掉旧句。
         val text = settings.lyricText.copy(autoRomanize = false)
         val raw = base.value.lyrics
@@ -7838,6 +7855,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // 队列按 id 去重时就把别的歌吞掉了；本地歌的身份本来就唯一，直接用它
         return if (providerId == LOCAL_SOURCE) track.copy(id = song.key) else track
     }
+
+    private var queueResolveJob: Job? = null
 
     private fun preferredSong(track: CanonicalTrack): Song {
         localFileFor(track)?.let { (source, url) ->
@@ -8493,12 +8512,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             // 记下解析开始时的队列项与代次，避免旧解析结果改到新队列。
             val queueId = base.value.queueId
             if (resolvingIndex == index && resolvingQueueId == queueId && resolving?.isActive == true) return
-            // 换了整份队列，旧队列那首还在解析就不用等了
-            if (resolvingQueueId != queueId) resolving?.cancel()
+            // 跳到另一首（或换了队列）时，上一首还没解析完的直接取消，不再占网络和平台接口
+            if (resolvingIndex != index || resolvingQueueId != queueId) resolving?.cancel()
             val queued = base.value.queue.getOrNull(index) ?: return
             resolvingIndex = index
             resolvingQueueId = queueId
             resolving = viewModelScope.launch {
+                queueResolveJob = currentCoroutineContext()[Job]
                 val local = localFileFor(track)
                 if (local != null) {
                     val resolved = AggregateFeedMetadata.preserve(queued, local.first.song.copy(url = local.second))
@@ -9032,8 +9052,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 app.automixAnalyzer.request(resolved)
             }
             prefetchLyrics(resolved)
+            // 内置 PreloadConfiguration 只预载已换入播放器的下一首；预热先把开头写进播放缓存，
+            // 让解析完的下一首在切歌瞬间直接从缓存命中，不必等 CDN 握手。
+            runCatching {
+                NextStreamPreheat.preheatStart(
+                    app = app,
+                    url = resolved.url,
+                    isPlayerLoading = {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                            val c = controller ?: return@withContext false
+                            c.playbackState == Player.STATE_BUFFERING ||
+                                (c.isPlaying && c.bufferedPosition - c.currentPosition < LOW_BUFFER_AHEAD_MS)
+                        }
+                    },
+                    waitUntilPlayerIdle = { ms -> delay(ms) },
+                )
+            }
         }
     }
+
+
 
     /** 听歌计时的锚点：歌曲 key 到上次的进度；暂停、切歌时清空，停着的时间不算。 */
     private var listenAnchor: Pair<String, Long>? = null
@@ -11126,6 +11164,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** 浏览/分类/榜单单次请求预算：单平台超时只影响它自己，不拖住整页。 */
         const val BROWSE_TIMEOUT_MS = 8_000L
+        const val LOW_BUFFER_AHEAD_MS = 10_000L
         const val QUALITY_URL_TTL_MS = 3 * 60_000L
         const val QUALITY_READY_TIMEOUT_MS = 8_000L
         const val BROWSE_CACHE_MS = 10L * 60 * 1000
