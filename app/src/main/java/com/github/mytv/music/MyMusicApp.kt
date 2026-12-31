@@ -177,14 +177,17 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
         get() = Configuration.Builder().build()
 
     /**
-     * 全局图片加载器：内存缓存压到可用堆的 15%（默认 25%），磁盘缓存固定 256MB，
-     * 解码用 INEXACT 换更小的位图与更快的速度；目录沿用 Coil 自己的 image_cache。
+     * 全局图片加载器：内存缓存按设备内存分级（低内存 10%，其他 25%），磁盘缓存固定 256MB，
+     * 解码用 INEXACT 换更小的位图与更快的速度；网络层复用 [NativeHttp.client] 的连接池与 HTTP/2。
+     * 目录沿用 Coil 自己的 image_cache。
      */
-    override fun newImageLoader(context: android.content.Context): ImageLoader =
-        ImageLoader.Builder(context)
+    override fun newImageLoader(context: android.content.Context): ImageLoader {
+        val lowRam = (getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+            ?.isLowRamDevice == true
+        return ImageLoader.Builder(context)
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.15)
+                    .maxSizePercent(context, if (lowRam) 0.10 else 0.25)
                     .build()
             }
             .diskCache {
@@ -193,8 +196,12 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
                     .maxSizeBytes(256L * 1024 * 1024)
                     .build()
             }
+            .components {
+                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { com.github.mytv.music.data.native.NativeHttp.client }))
+            }
             .precision(Precision.INEXACT)
             .build()
+    }
 
     /**
      * K 歌：本机偏好和伴奏来源调度。找伴奏版的搜索和应用内搜索页同一个聚合搜索、同一份启用平台；

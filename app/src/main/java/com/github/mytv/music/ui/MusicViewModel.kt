@@ -1283,6 +1283,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 浏览类网络请求统一限时：单个平台挂住不能一直占着页面的加载态。 */
+    private suspend fun <T> browseRequest(block: suspend () -> T): Result<T> = try {
+        Result.success(withTimeoutOrNull(BROWSE_TIMEOUT_MS) { block() } ?: throw IllegalStateException("加载超时"))
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
     // ---------- charts ----------
 
     /** 按设置里的音乐源顺序排平台：默认来源、来源胶囊、换源面板都按这个先后。 */
@@ -1342,11 +1351,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             // 榜单列表与热歌互不依赖，并发请求；特色榜单歌曲再依赖榜单列表结果
             val (chartsResult, hotResult) = coroutineScope {
                 val chartsDeferred = async {
-                    if (target.topLists) runCatching { app.repository.topLists(target.id, cookie) }
+                    if (target.topLists) browseRequest { app.repository.topLists(target.id, cookie) }
                     else Result.success(emptyList())
                 }
                 val hotDeferred = async {
-                    if (target.hotSongs) runCatching { app.repository.hotSongs(target.id, cookie, 12) }
+                    if (target.hotSongs) browseRequest { app.repository.hotSongs(target.id, cookie, 12) }
                     else Result.success(emptyList())
                 }
                 chartsDeferred.await() to hotDeferred.await()
@@ -1370,7 +1379,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 loadedAt = System.currentTimeMillis(),
             )
             val featuredSongs = if (featured != null && target.topListSongs) {
-                runCatching { app.repository.topListSongs(target.id, cookie, featured.id).take(3) }
+                browseRequest { app.repository.topListSongs(target.id, cookie, featured.id).take(3) }
                     .getOrDefault(emptyList())
             } else {
                 emptyList()
@@ -1472,7 +1481,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val generation = ++listenGeneration
         _playlists.update { it.copy(listenLoading = true, listenError = "") }
         viewModelScope.launch {
-            val result = runCatching { app.repository.listeningModes(providerId, cookieFor(providerId)) }
+            val result = browseRequest { app.repository.listeningModes(providerId, cookieFor(providerId)) }
             if (generation != listenGeneration) return@launch
             result.onSuccess { modes ->
                 // 记住的分组在这个平台上可能不存在（换源、平台改了分组）：落回「全部」并一起记住。
@@ -2096,13 +2105,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val recommendationsDeferred = async {
                     if (target.recommendedPlaylists) {
                         if (useRecommendationCache) Result.success(recommendationCached!!.items)
-                        else runCatching { app.repository.recommended(target.id, cookie) }
+                        else browseRequest { app.repository.recommended(target.id, cookie) }
                     } else {
                         Result.success(emptyList())
                     }
                 }
                 val categoriesDeferred = async {
-                    if (target.playlistCategories) runCatching { app.repository.categories(target.id, cookie) }
+                    if (target.playlistCategories) browseRequest { app.repository.categories(target.id, cookie) }
                     else Result.success(emptyList())
                 }
                 val recommendationsResult = recommendationsDeferred.await()
@@ -2211,7 +2220,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val results = coroutineScope {
             providers.map { provider ->
                 async {
-                    provider to runCatching { app.repository.categories(provider.id, cookieFor(provider.id)) }
+                    provider to browseRequest { app.repository.categories(provider.id, cookieFor(provider.id)) }
                 }
             }.map { it.await() }
         }
@@ -2389,7 +2398,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val result = if (cached != null) {
                         Result.success(cached.items)
                     } else {
-                        runCatching {
+                        browseRequest {
                             // 只带真实 providerId 和原生 categoryId；「全部音源」不会走到这里
                             app.repository.categoryPlaylists(
                                 providerId,
@@ -2480,7 +2489,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             providers.forEach { provider ->
                 launch {
-                    val result = runCatching { app.repository.listeningModes(provider.id, cookieFor(provider.id)) }
+                    val result = browseRequest { app.repository.listeningModes(provider.id, cookieFor(provider.id)) }
                     if (generation != crossListenGeneration) return@launch
                     _playlists.update { state ->
                         if (!state.allSources) return@update state
@@ -2521,7 +2530,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch {
-            val result = runCatching { app.repository.listeningModes(providerId, cookieFor(providerId)) }
+            val result = browseRequest { app.repository.listeningModes(providerId, cookieFor(providerId)) }
             _playlists.update { state ->
                 if (!state.allSources) return@update state
                 val next = state.listenSources.map { source ->
@@ -2567,7 +2576,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val result = if (cached != null && System.currentTimeMillis() - cached.at < BROWSE_CACHE_MS) {
                 Result.success(cached.items)
             } else {
-                runCatching {
+                browseRequest {
                     app.repository.categoryPlaylists(providerId, cookieFor(providerId), categoryId, safePage, 30)
                 }
             }
@@ -2875,7 +2884,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val cookie = cookieFor(source)
         collectionJobs[key] = viewModelScope.launch {
             if (current.kind == CollectionKind.Album) {
-                val result = runCatching { app.repository.albumDetail(source, cookie, current.id) }
+                val result = browseRequest { app.repository.albumDetail(source, cookie, current.id) }
                 result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                 val detail = result.getOrNull()
                 updateCollection(key) { state ->
@@ -2895,7 +2904,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (current.kind == CollectionKind.Similar) {
                 // 网易的 id 是数字 song_id，QQ 的 id 是 MID，两边都只需平台 id；QQ 会在 similarSongs 里自己补数字 id
                 val seed = Song(id = current.id, source = source)
-                val result = runCatching { app.repository.similarSongs(source, cookie, seed) }
+                val result = browseRequest { app.repository.similarSongs(source, cookie, seed) }
                 result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                 updateCollection(key) {
                     it.copy(
@@ -2906,7 +2915,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
-            val result = runCatching {
+            val result = browseRequest {
                 when (current.kind) {
                     CollectionKind.Chart -> app.repository.topListSongs(source, cookie, current.id)
                     CollectionKind.Artist -> app.repository.artistSongs(source, cookie, current.id)
@@ -2935,7 +2944,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val provider = base.value.providers.find { it.id == source }
         val artistId = state.album?.artistId?.takeIf { it.isNotBlank() }
             ?: if (artistName.isNotBlank() && provider?.searchArtist == true) {
-                runCatching { pickArtist(artistName, app.repository.searchArtists(source, cookie, artistName)) }
+                browseRequest { pickArtist(artistName, app.repository.searchArtists(source, cookie, artistName)) }
                     .getOrElse {
                         if (it is CancellationException) throw it
                         null
@@ -2945,7 +2954,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
         if (artistId.isNullOrBlank()) return
-        val page = runCatching { app.repository.artistAlbums(source, cookie, artistId, 1, 20) }.getOrElse {
+        val page = browseRequest { app.repository.artistAlbums(source, cookie, artistId, 1, 20) }.getOrElse {
             if (it is CancellationException) throw it
             return
         }
@@ -11115,6 +11124,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private data class CachedCategory(val at: Long, val items: List<Playlist>)
 
     private companion object {
+        /** 浏览/分类/榜单单次请求预算：单平台超时只影响它自己，不拖住整页。 */
+        const val BROWSE_TIMEOUT_MS = 8_000L
         const val QUALITY_URL_TTL_MS = 3 * 60_000L
         const val QUALITY_READY_TIMEOUT_MS = 8_000L
         const val BROWSE_CACHE_MS = 10L * 60 * 1000
