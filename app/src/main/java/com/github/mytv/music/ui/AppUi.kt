@@ -104,6 +104,7 @@ import com.github.mytv.music.data.SearchKind
 import com.github.mytv.music.data.Playlist
 import com.github.mytv.music.data.ProviderInfo
 import com.github.mytv.music.data.Song
+import com.github.mytv.music.ui.poster.coverUrlAt
 import com.github.mytv.music.data.stats.StatsFormat
 import com.github.mytv.music.data.stats.StatsPeriod
 import com.github.mytv.music.data.TopList
@@ -515,7 +516,10 @@ fun Cover(
     fontSize: Float = size.value * 0.36f,
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(corner),
 ) {
-    CoverBox(url, key, modifier.size(size), shape, fontSize)
+    // 列表小图直接按目标像素请求 CDN 缩略图档位（网易云/酷狗/QQ/酷我/汽水/Apple），
+    // 避免 48dp 列表项下载 1000–2000px 原图；只请求一次，不会因布局测量二次换地址。
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    CoverBox(coverUrlAt(url, px), key, modifier.size(size), shape, fontSize)
 }
 
 @Composable
@@ -542,6 +546,7 @@ fun CoverBox(
             fontWeight = FontWeight.Black,
         )
         if (url.isNotBlank()) {
+            // 外部已给 coverUrlAt 结果时不重复换算（幂等）；纯 CoverBox 调用按父布局约束取像素档
             AsyncImage(
                 model = url,
                 contentDescription = null,

@@ -7,6 +7,11 @@ import com.github.mytv.music.data.Playlist
 import com.github.mytv.music.data.PlaylistCategory
 import com.github.mytv.music.data.ProviderInfo
 import com.github.mytv.music.data.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -74,9 +79,12 @@ class MHubProvider : BaseNativeProvider(MHUB_INFO) {
     )
 
     private val prepared = mutableMapOf<String, Prepared>()
+    private val prepareLock = Any()
 
-    /** 一次只准备一首，避免撞上服务端的下载限流。 */
-    private val prepareGate = Mutex()
+    /** 只串行化「创建任务」的 POST（避免服务端 429 限流）；状态轮询并行跑，互不阻塞。 */
+    private val postGate = Mutex()
+    private val inFlightPrepare = mutableMapOf<String, Deferred<Prepared>>()
+    private val prepareScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private data class Platform(val id: String, val label: String)
 
@@ -562,20 +570,29 @@ class MHubProvider : BaseNativeProvider(MHUB_INFO) {
                 mhubPreparedMeetsQuality(it.ext, it.bitrate, quality, it.quality)
         }?.let { return it }
 
-        return prepareGate.withLock {
-            synchronized(prepared) { prepared[key] }?.takeIf {
-                System.currentTimeMillis() - it.at < PREPARED_TTL_MS &&
-                    mhubPreparedMeetsQuality(it.ext, it.bitrate, quality, it.quality)
-            }?.let { return@withLock it }
-
-            val task = createPlayback(platform, song, wire)
-            val result = awaitPlayback(task)
-            synchronized(prepared) { prepared[key] = result }
-            if (!mhubPreparedMeetsQuality(result.ext, result.bitrate, quality, result.quality)) {
-                throw IllegalStateException("music.op.wiki 返回的音质达不到 ${quality.id}")
+        // 同曲目并发去重：前台点播、预解析、Crossfade 预载同时请求同一首只跑一份任务；
+        // 轮询放在锁外并行进行，A 歌等服务端下载时不再挡住 B 歌创建任务和返回（原来锁 150s 是切歌慢的大坑）。
+        val deferred: Deferred<Prepared>
+        synchronized(prepareLock) {
+            val running = inFlightPrepare[key]
+            if (running != null) {
+                deferred = running
+            } else {
+                val created = prepareScope.async {
+                    val task = postGate.withLock { createPlayback(platform, song, wire) }
+                    val result = awaitPlayback(task)
+                    synchronized(prepared) { prepared[key] = result }
+                    if (!mhubPreparedMeetsQuality(result.ext, result.bitrate, quality, result.quality)) {
+                        throw IllegalStateException("music.op.wiki 返回的音质达不到 ${quality.id}")
+                    }
+                    result
+                }
+                inFlightPrepare[key] = created
+                created.invokeOnCompletion { synchronized(prepareLock) { inFlightPrepare.remove(key) } }
+                deferred = created
             }
-            result
         }
+        return deferred.await()
     }
 
     private data class TaskHandle(val statusUrl: String, val audioUrl: String)

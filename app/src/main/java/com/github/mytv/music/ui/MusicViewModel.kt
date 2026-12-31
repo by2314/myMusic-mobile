@@ -150,6 +150,7 @@ import com.github.mytv.music.data.RepeatMode
 import com.github.mytv.music.data.SavedSong
 import com.github.mytv.music.data.SavedSongTombstone
 import com.github.mytv.music.data.SearchKind
+import com.github.mytv.music.data.CollectionResult
 import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.stats.ListeningStatsRepository
 import com.github.mytv.music.data.stats.ListeningStatsUi
@@ -293,6 +294,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.withLock
@@ -1285,9 +1287,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 浏览类网络请求统一限时：单个平台挂住不能一直占着页面的加载态。 */
-    private suspend fun <T> browseRequest(block: suspend () -> T): Result<T> = try {
+    private suspend fun <T> browseRequest(
+        timeoutMs: Long = BROWSE_TIMEOUT_MS,
+        block: suspend () -> T,
+    ): Result<T> = try {
         Result.success(
-            withContext(Dispatchers.IO) { withTimeoutOrNull(BROWSE_TIMEOUT_MS) { block() } }
+            withContext(Dispatchers.IO) { withTimeoutOrNull(timeoutMs) { block() } }
                 ?: throw IllegalStateException("加载超时"),
         )
     } catch (cancel: CancellationException) {
@@ -2621,6 +2626,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val collectionJobs = HashMap<String, Job>()
 
     /** 新开一页详情：放进缓存、设为当前页、通知界面跳转。 */
+    /** 详情曲目成功加载时间戳：key -> loadedAt，供 SWR 判断 10 分钟内是否可直接展示。 */
+    private val collectionLoadedAt = HashMap<String, Long>()
+    private val collectionCookieTag = HashMap<String, Int>()
+
+    private fun collectionFresh(key: String): Boolean {
+        val at = collectionLoadedAt[key] ?: return false
+        val page = _collectionPages.value[key] ?: return false
+        if (page.songs.isEmpty()) return false
+        val tag = collectionCookieTag[key]
+        if (tag != null && tag != cookieFor(page.source).hashCode()) return false
+        return System.currentTimeMillis() - at < BROWSE_CACHE_MS
+    }
+
+    private fun markCollectionLoaded(key: String, source: String) {
+        collectionLoadedAt[key] = System.currentTimeMillis()
+        collectionCookieTag[key] = cookieFor(source).hashCode()
+    }
+
     private fun showCollection(state: CollectionUiState) {
         _collectionPages.update { pages ->
             val next = LinkedHashMap(pages)
@@ -2697,20 +2720,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             "${chart.trackCount} 首".takeIf { chart.trackCount > 0 },
         ).filterNotNull().filter { it.isNotBlank() }.joinToString(" / ")
         val key = collectionKey(CollectionKind.Chart, source, chart.id)
+        val existing = _collectionPages.value[key]
+        val reusable = existing != null && existing.songs.isNotEmpty() && existing.error.isBlank() &&
+            collectionCookieTag[key]?.let { it == cookieFor(source).hashCode() } != false
         showCollection(
-            CollectionUiState(
-                key = key,
-                kind = CollectionKind.Chart,
-                id = chart.id,
-                title = chart.name,
-                subtitle = subtitle,
-                cover = chart.cover,
-                source = source,
-                sourceName = providerName(source),
-                loading = true,
-            ),
+            if (reusable) {
+                existing!!.copy(
+                    title = chart.name.ifBlank { existing.title },
+                    cover = chart.cover.ifBlank { existing.cover },
+                    loading = !collectionFresh(key),
+                    error = "",
+                )
+            } else {
+                CollectionUiState(
+                    key = key,
+                    kind = CollectionKind.Chart,
+                    id = chart.id,
+                    title = chart.name,
+                    subtitle = subtitle,
+                    cover = chart.cover,
+                    source = source,
+                    sourceName = providerName(source),
+                    loading = true,
+                )
+            },
         )
-        loadCollection(key)
+        // 10 分钟内已加载且没换 Cookie：直接展示缓存，不再重新转圈（下拉/重试仍可手动刷新）
+        if (!collectionFresh(key)) loadCollection(key)
     }
 
     fun openPlaylist(playlist: Playlist, album: Boolean) {
@@ -2861,21 +2897,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val key = collectionKey(kind, source, playlist.id)
         // 搜索结果 / 歌手专辑列表里已经带了发行时间、厂牌等，专辑详情回来之前头部先用它们
         val seedAlbum = if (kind == CollectionKind.Album) playlist.toAlbumSummary().takeIf { it.hasHeaderInfo() } else null
+        val existing = _collectionPages.value[key]
+        val reusable = existing != null && existing.songs.isNotEmpty() && existing.error.isBlank() &&
+            collectionCookieTag[key]?.let { it == cookieFor(source).hashCode() } != false
         showCollection(
-            CollectionUiState(
-                key = key,
-                kind = kind,
-                id = playlist.id,
-                title = playlist.name,
-                subtitle = subtitle,
-                cover = playlist.cover,
-                source = source,
-                sourceName = providerName(source),
-                loading = true,
-                album = seedAlbum,
-            ),
+            if (reusable) {
+                existing!!.copy(
+                    title = playlist.name.ifBlank { existing.title },
+                    subtitle = subtitle.ifBlank { existing.subtitle },
+                    cover = playlist.cover.ifBlank { existing.cover },
+                    album = seedAlbum ?: existing.album,
+                    loading = !collectionFresh(key),
+                    error = "",
+                )
+            } else {
+                CollectionUiState(
+                    key = key,
+                    kind = kind,
+                    id = playlist.id,
+                    title = playlist.name,
+                    subtitle = subtitle,
+                    cover = playlist.cover,
+                    source = source,
+                    sourceName = providerName(source),
+                    loading = true,
+                    album = seedAlbum,
+                )
+            },
         )
-        loadCollection(key)
+        if (!collectionFresh(key)) loadCollection(key)
     }
 
     /** 按页面里记的类型读曲目；专辑另外读头部资料和同一歌手的其他专辑。 */
@@ -2883,12 +2933,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val current = _collectionPages.value[key] ?: return
         if (current.id.isBlank()) return
         collectionJobs[key]?.cancel()
-        updateCollection(key) { it.copy(loading = true, error = "") }
+        // 已有曲目时保留列表展示，不闪全屏 loading；只有空页才显示加载态
+        updateCollection(key) { it.copy(loading = it.songs.isEmpty(), error = "") }
         val source = current.source
         val cookie = cookieFor(source)
         collectionJobs[key] = viewModelScope.launch {
             if (current.kind == CollectionKind.Album) {
-                val result = browseRequest { app.repository.albumDetail(source, cookie, current.id) }
+                val result = browseRequest(LIST_BROWSE_TIMEOUT_MS) { app.repository.albumDetail(source, cookie, current.id) }
                 result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                 val detail = result.getOrNull()
                 updateCollection(key) { state ->
@@ -2896,13 +2947,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         songs = detail?.songs.orEmpty(),
                         loading = false,
-                        error = result.exceptionOrNull()?.message.orEmpty(),
+                        error = if (result.isSuccess) "" else (result.exceptionOrNull()?.message ?: state.error),
                         title = state.title.ifBlank { album?.name.orEmpty() },
                         cover = state.cover.ifBlank { album?.cover.orEmpty() },
                         album = album,
                     )
                 }
-                if (detail != null) loadMoreAlbums(key)
+                if (detail != null) {
+                    markCollectionLoaded(key, source)
+                    loadMoreAlbums(key)
+                }
                 return@launch
             }
             if (current.kind == CollectionKind.Similar) {
@@ -2910,16 +2964,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val seed = Song(id = current.id, source = source)
                 val result = browseRequest { app.repository.similarSongs(source, cookie, seed) }
                 result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-                updateCollection(key) {
-                    it.copy(
-                        songs = result.getOrDefault(emptyList()),
+                updateCollection(key) { old ->
+                    old.copy(
+                        songs = if (result.isSuccess) result.getOrDefault(emptyList()) else old.songs,
                         loading = false,
                         error = result.exceptionOrNull()?.message.orEmpty(),
                     )
                 }
+                if (result.isSuccess) markCollectionLoaded(key, source)
                 return@launch
             }
-            val result = browseRequest {
+            val result = browseRequest(LIST_BROWSE_TIMEOUT_MS) {
                 when (current.kind) {
                     CollectionKind.Chart -> app.repository.topListSongs(source, cookie, current.id)
                     CollectionKind.Artist -> app.repository.artistSongs(source, cookie, current.id)
@@ -2927,14 +2982,47 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-            updateCollection(key) {
-                it.copy(
-                    songs = result.getOrDefault(emptyList()),
+            updateCollection(key) { old ->
+                old.copy(
+                    songs = if (result.isSuccess) result.getOrDefault(emptyList()) else old.songs,
                     loading = false,
                     error = result.exceptionOrNull()?.message.orEmpty(),
                 )
             }
+            if (result.isSuccess) markCollectionLoaded(key, source)
         }
+    }
+
+    /** 鼠标悬停或手指按下卡片时可先预热详情缓存；已经在缓存里则直接跳过。 */
+    fun preheatCollection(playlist: Playlist, album: Boolean = false, chart: TopList? = null) {
+        val source = playlist.source.ifBlank { settingsState.value.provider }
+        val kind = when {
+            chart != null -> CollectionKind.Chart
+            album -> CollectionKind.Album
+            else -> CollectionKind.Playlist
+        }
+        val key = collectionKey(kind, source, playlist.id)
+        if (collectionFresh(key)) return
+        val existing = _collectionPages.value[key]
+        if (existing == null) {
+            _collectionPages.update { pages ->
+                val next = LinkedHashMap(pages)
+                next[key] = CollectionUiState(
+                    key = key,
+                    kind = kind,
+                    id = playlist.id,
+                    title = playlist.name,
+                    cover = playlist.cover,
+                    source = source,
+                    sourceName = providerName(source),
+                    loading = true,
+                )
+                while (next.size > MAX_COLLECTION_PAGES) next.remove(next.keys.first())
+                next
+            }
+        }
+        if (collectionJobs[key]?.isActive == true) return
+        loadCollection(key)
     }
 
     /** 专辑页底部“更多专辑”：主歌手的其他专辑。没有歌手 id 时按歌手名在同一平台上找一次。 */
@@ -3144,9 +3232,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** 不进详情页直接播放整个榜单（轮播、电视 Hero 上的播放键）。 */
     fun playChart(chart: TopList) {
         val source = chart.source.ifBlank { _charts.value.providerId.ifBlank { settingsState.value.provider } }
+        val detailKey = collectionKey(CollectionKind.Chart, source, chart.id)
+        val cachedSongs = _collectionPages.value[detailKey]?.songs
+            ?.takeIf { list -> list.isNotEmpty() && collectionFresh(detailKey) }
+        if (cachedSongs != null) {
+            // 详情已经在 10 分钟缓存内：直接起播，不再重拉整份榜单
+            directPlayJob?.cancel()
+            play(cachedSongs.first(), cachedSongs, origin = PlaybackOrigin("collection", detailKey, chart.name))
+            return
+        }
         directPlayJob?.cancel()
         directPlayJob = viewModelScope.launch {
-            val songs = browseRequest { app.repository.topListSongs(source, cookieFor(source), chart.id) }
+            val songs = browseRequest(LIST_BROWSE_TIMEOUT_MS) { app.repository.topListSongs(source, cookieFor(source), chart.id) }
                 .getOrElse {
                     if (it is CancellationException) throw it
                     message(it.message ?: "榜单读取失败", error = true)
@@ -3155,7 +3252,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (songs.isEmpty()) {
                 message("这个榜单暂时没有歌曲", error = true)
             } else {
-                play(songs.first(), songs, origin = PlaybackOrigin("collection", collectionKey(CollectionKind.Chart, source, chart.id), chart.name))
+                _collectionPages.update { pages ->
+                    if (pages.containsKey(detailKey)) pages
+                    else pages + (detailKey to CollectionUiState(
+                        key = detailKey, kind = CollectionKind.Chart, id = chart.id, title = chart.name,
+                        cover = chart.cover, source = source, sourceName = providerName(source), songs = songs,
+                    ))
+                }
+                markCollectionLoaded(detailKey, source)
+                play(songs.first(), songs, origin = PlaybackOrigin("collection", detailKey, chart.name))
             }
         }
     }
@@ -3163,9 +3268,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     /** 不进详情页直接播放歌单或专辑。 */
     fun playPlaylist(playlist: Playlist, album: Boolean = false) {
         val source = playlist.source.ifBlank { settingsState.value.provider }
+        val kind = if (album) CollectionKind.Album else CollectionKind.Playlist
+        val detailKey = collectionKey(kind, source, playlist.id)
+        val cachedSongs = _collectionPages.value[detailKey]?.songs
+            ?.takeIf { list -> list.isNotEmpty() && collectionFresh(detailKey) }
+        if (cachedSongs != null) {
+            directPlayJob?.cancel()
+            play(cachedSongs.first(), cachedSongs, origin = PlaybackOrigin("collection", detailKey, playlist.name))
+            return
+        }
         directPlayJob?.cancel()
         directPlayJob = viewModelScope.launch {
-            val songs = browseRequest {
+            val songs = browseRequest(LIST_BROWSE_TIMEOUT_MS) {
                 if (album) app.repository.albumSongs(source, cookieFor(source), playlist.id)
                 else app.repository.playlistSongs(source, cookieFor(source), playlist.id)
             }.getOrElse {
@@ -3176,8 +3290,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (songs.isEmpty()) {
                 message("这个歌单暂时没有歌曲", error = true)
             } else {
-                val kind = if (album) CollectionKind.Album else CollectionKind.Playlist
-                play(songs.first(), songs, origin = PlaybackOrigin("collection", collectionKey(kind, source, playlist.id), playlist.name))
+                if (collectionFresh(detailKey)) markCollectionLoaded(detailKey, source)
+                _collectionPages.update { pages ->
+                    if (pages.containsKey(detailKey)) pages
+                    else pages + (detailKey to CollectionUiState(
+                        key = detailKey, kind = kind, id = playlist.id, title = playlist.name,
+                        cover = playlist.cover, source = source, sourceName = providerName(source), songs = songs,
+                    ))
+                }
+                markCollectionLoaded(detailKey, source)
+                play(songs.first(), songs, origin = PlaybackOrigin("collection", detailKey, playlist.name))
             }
         }
     }
@@ -3358,14 +3480,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             openLink(text)
             return
         }
-        search(page = 1, force = true)
+        // 普通提交优先命中 5 分钟搜索缓存（引擎内已实现）；点「重试失败源」仍走 force=true 强刷
+        search(page = 1, force = false)
     }
 
     fun setSearchKind(kind: SearchKind) {
         if (kind == SearchKind.Link) return
         _search.update { it.copy(kind = kind, page = 1) }
         if (_search.value.submittedQuery.isNotBlank() && !isLinkQuery(_search.value.submittedQuery)) {
-            search(page = 1, force = true)
+            search(page = 1, force = false)
         }
     }
 
@@ -3413,7 +3536,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val query = current.submittedQuery.trim()
         if (query.isBlank() || current.loading) return
         if (current.kind != SearchKind.Song) {
-            search(page = 1, force = true)
+            if (current.kind == SearchKind.MyPlaylists) searchMyPlaylists(current.submittedQuery.trim())
+            else searchCollections(current.kind, current.submittedQuery.trim(), force = true)
             return
         }
         val failedIds = current.providerStates.values.filter {
@@ -3670,9 +3794,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun searchCollections(kind: SearchKind, query: String) {
+    private data class CachedCollectionSearch(val at: Long, val groups: List<com.github.mytv.music.aggregate.CanonicalCollection>)
+    private val collectionSearchCache = HashMap<String, CachedCollectionSearch>()
+
+    private fun searchCollections(kind: SearchKind, query: String, force: Boolean = false) {
         collectionSearchJob?.cancel()
         val generation = ++collectionSearchGeneration
+        val enabled = enabledProviders().map { it.id }.sorted()
+        val cacheKey = "$kind|$query|$enabled"
+        val cached = synchronized(collectionSearchCache) { collectionSearchCache[cacheKey] }
+        if (!force && cached != null && System.currentTimeMillis() - cached.at < COLLECTION_SEARCH_CACHE_MS) {
+            _search.update {
+                it.copy(
+                    loading = false,
+                    error = "",
+                    aggregateCollections = cached.groups,
+                    collectionProviderStates = emptyMap(),
+                    collectionStatus = if (cached.groups.isEmpty()) SearchStatus.Empty else SearchStatus.Complete,
+                    page = 1,
+                )
+            }
+            return
+        }
         _search.update {
             it.copy(
                 loading = true,
@@ -3740,10 +3883,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             states[provider.id] = providerState
                             results[provider.id] = lists
                             if (generation == collectionSearchGeneration) {
-                                _search.update {
-                                    it.copy(
-                                        aggregateCollections = CollectionMatcher.group(results, names, kind, priority),
-                                        collectionProviderStates = it.collectionProviderStates + (provider.id to providerState),
+                                // Levenshtein + SHA-1 归并放 IO/Default，不阻塞 StateFlow.update 的计算线程
+                                val snapshot = HashMap(results)
+                                val grouped = withContext(Dispatchers.Default) {
+                                    CollectionMatcher.group(snapshot, names, kind, priority)
+                                }
+                                if (generation != collectionSearchGeneration) return@launch
+                                _search.update { prev ->
+                                    prev.copy(
+                                        aggregateCollections = grouped,
+                                        collectionProviderStates = prev.collectionProviderStates + (provider.id to providerState),
                                         collectionStatus = SearchStatus.Partial,
                                     )
                                 }
@@ -3752,11 +3901,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (generation == collectionSearchGeneration) {
-                    val grouped = CollectionMatcher.group(results, names, kind, priority)
+                    val snapshot = HashMap(results)
+                    val grouped = withContext(Dispatchers.Default) {
+                        CollectionMatcher.group(snapshot, names, kind, priority)
+                    }
                     val allFailed = states.isNotEmpty() && states.values.all {
                         it.status == ProviderStatus.Timeout ||
                             it.status == ProviderStatus.Error ||
                             it.status == ProviderStatus.Skipped
+                    }
+                    if (grouped.isNotEmpty()) {
+                        synchronized(collectionSearchCache) {
+                            collectionSearchCache[cacheKey] = CachedCollectionSearch(System.currentTimeMillis(), grouped)
+                        }
                     }
                     _search.update {
                         it.copy(
@@ -3797,63 +3954,124 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return all.filter { it.id in ids }
     }
 
+    private var linkParseJob: Job? = null
+
     fun openLink(link: String) {
         val value = link.trim()
         if (value.isBlank()) return
-        viewModelScope.launch {
+        linkParseJob?.cancel()
+        linkParseJob = viewModelScope.launch {
             base.value = base.value.copy(loading = true, error = "")
             try {
-                for (providerId in linkParseCandidates(value)) {
-                    val cookie = cookieFor(providerId)
-                    val playlist = runCatching { app.repository.parsePlaylist(providerId, cookie, value) }.getOrNull()
-                    val album = if (playlist == null) {
-                        runCatching { app.repository.parseAlbum(providerId, cookie, value) }.getOrNull()
-                    } else {
-                        null
-                    }
-                    val result = playlist ?: album
-                    if (result != null) {
-                        val kind = if (playlist != null) CollectionKind.Playlist else CollectionKind.Album
-                        val source = result.item.source.ifBlank { providerId }
-                        val key = collectionKey(kind, source, result.item.id)
-                        showCollection(
-                            CollectionUiState(
-                                key = key,
-                                kind = kind,
-                                id = result.item.id,
-                                title = result.item.name,
-                                subtitle = listOf(result.item.creator, "${result.songs.size} 首").filter { it.isNotBlank() }.joinToString(" / "),
-                                cover = result.item.cover,
-                                source = source,
-                                sourceName = providerName(source),
-                                songs = result.songs,
-                                album = if (kind == CollectionKind.Album) result.item.toAlbumSummary().takeIf { it.hasHeaderInfo() } else null,
-                            ),
-                        )
-                        if (kind == CollectionKind.Album) launch { loadMoreAlbums(key) }
-                        // 复制歌单链接导入 = 直接绑定为跟随平台更新的本地歌单
-                        if (kind == CollectionKind.Playlist) {
-                            bindPlatformPlaylist(
-                                name = result.item.name,
-                                provider = source,
-                                remoteId = result.item.id,
-                                cover = result.item.cover,
-                                songs = result.songs,
-                            )
-                        }
-                        return@launch
-                    }
-                    val song = runCatching { app.repository.parseSong(providerId, cookie, value) }.getOrNull()
-                    if (song != null) {
-                        play(song, listOf(song))
-                        return@launch
-                    }
+                val candidates = linkParseCandidates(value)
+                // 域名能认出平台时先并发解析该平台（歌单/专辑/单曲三种类型并行试，各 10s 上限）；
+                // 认不出或该平台没识别出来时，再分批并发试其余候选（每批 3 个平台），避免串行 16×3=48 次请求拖几十秒。
+                val known = linkProviderId(value)
+                val firstBatch = if (known.isNotBlank()) listOf(known) else candidates.take(3)
+                val rest = candidates.filter { it !in firstBatch }
+                val resolved = tryResolveLinkBatch(firstBatch, value)
+                    ?: if (rest.isNotEmpty()) tryResolveLinkBatches(rest, value) else null
+                if (!currentCoroutineContext().isActive) return@launch
+                if (resolved != null) {
+                    applyParsedLinkResult(resolved)
+                } else {
+                    base.value = base.value.copy(error = "没有识别到这个链接")
                 }
-                base.value = base.value.copy(error = "没有识别到这个链接")
             } finally {
-                base.value = base.value.copy(loading = false)
+                if (currentCoroutineContext().isActive) base.value = base.value.copy(loading = false)
             }
         }
+    }
+
+    private class ParsedLink(
+        val collection: CollectionResult?,
+        val isAlbum: Boolean,
+        val song: Song?,
+        val providerId: String,
+    )
+
+    private suspend fun tryResolveLinkBatch(providers: List<String>, value: String): ParsedLink? =
+        coroutineScope {
+            if (providers.isEmpty()) return@coroutineScope null
+            val results = java.util.concurrent.ConcurrentHashMap<String, ParsedLink>()
+            val jobs = providers.map { providerId ->
+                async {
+                    val cookie = cookieFor(providerId)
+                    val parsed = withTimeoutOrNull(LINK_PARSE_TIMEOUT_MS) {
+                        val playlist = async { runCatching { app.repository.parsePlaylist(providerId, cookie, value) }.getOrNull() }
+                        val album = async { runCatching { app.repository.parseAlbum(providerId, cookie, value) }.getOrNull() }
+                        val song = async { runCatching { app.repository.parseSong(providerId, cookie, value) }.getOrNull() }
+                        val p = playlist.await()
+                        val a = if (p == null) album.await() else null
+                        ParsedLink(p ?: a, isAlbum = p == null && a != null, song = if (p == null && a == null) song.await() else null, providerId = providerId)
+                    } ?: ParsedLink(null, false, null, providerId)
+                    if (parsed.collection != null || parsed.song != null) results[providerId] = parsed
+                }
+            }
+            // 先发先赢（但按候选顺序：域名命中的平台单独一批，优先级天然最高）；
+            // 轮询等待首个有效结果，不等同批里最慢的兜底解析
+            try {
+                val deadline = System.currentTimeMillis() + LINK_PARSE_TIMEOUT_MS + 1_000L
+                while (System.currentTimeMillis() < deadline) {
+                    currentCoroutineContext().ensureActive()
+                    for (providerId in providers) {
+                        results[providerId]?.let { return@coroutineScope it }
+                    }
+                    if (jobs.all { it.isCompleted }) break
+                    delay(40)
+                }
+                for (providerId in providers) {
+                    results[providerId]?.let { return@coroutineScope it }
+                }
+                null
+            } finally {
+                jobs.forEach { it.cancel() }
+            }
+        }
+
+    private suspend fun tryResolveLinkBatches(rest: List<String>, value: String): ParsedLink? {
+        for (chunk in rest.chunked(3)) {
+            if (!currentCoroutineContext().isActive) return null
+            tryResolveLinkBatch(chunk, value)?.let { return it }
+        }
+        return null
+    }
+
+    private fun applyParsedLinkResult(parsed: ParsedLink) {
+        val result = parsed.collection
+        val providerId = parsed.providerId
+        if (result != null) {
+            val kind = if (parsed.isAlbum) CollectionKind.Album else CollectionKind.Playlist
+            val source = result.item.source.ifBlank { providerId }
+            val key = collectionKey(kind, source, result.item.id)
+            showCollection(
+                CollectionUiState(
+                    key = key,
+                    kind = kind,
+                    id = result.item.id,
+                    title = result.item.name,
+                    subtitle = listOf(result.item.creator, "${result.songs.size} 首").filter { it.isNotBlank() }.joinToString(" / "),
+                    cover = result.item.cover,
+                    source = source,
+                    sourceName = providerName(source),
+                    songs = result.songs,
+                    album = if (kind == CollectionKind.Album) result.item.toAlbumSummary().takeIf { it.hasHeaderInfo() } else null,
+                ),
+            )
+            markCollectionLoaded(key, source)
+            if (kind == CollectionKind.Album) viewModelScope.launch { loadMoreAlbums(key) }
+            if (kind == CollectionKind.Playlist) {
+                bindPlatformPlaylist(
+                    name = result.item.name,
+                    provider = source,
+                    remoteId = result.item.id,
+                    cover = result.item.cover,
+                    songs = result.songs,
+                )
+            }
+            return
+        }
+        parsed.song?.let { play(it, listOf(it)) }
     }
 
     // 链接属于哪个平台由域名决定，不跟默认平台走；识别不出或解析失败时，按默认平台、其余可解析平台兜底
@@ -11164,6 +11382,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** 浏览/分类/榜单单次请求预算：单平台超时只影响它自己，不拖住整页。 */
         const val BROWSE_TIMEOUT_MS = 8_000L
+        /** 歌单/专辑/榜单整份曲目可能分页拉上百首：给 20 秒预算，避免慢源 8 秒被误杀。 */
+        const val LIST_BROWSE_TIMEOUT_MS = 20_000L
+        const val COLLECTION_SEARCH_CACHE_MS = 5L * 60 * 1000
+        /** 链接解析单批平台时限：三种类型已并发试，10 秒足够正常平台返回，避免坏链接卡半天。 */
+        const val LINK_PARSE_TIMEOUT_MS = 10_000L
         const val LOW_BUFFER_AHEAD_MS = 10_000L
         const val QUALITY_URL_TTL_MS = 3 * 60_000L
         const val QUALITY_READY_TIMEOUT_MS = 8_000L

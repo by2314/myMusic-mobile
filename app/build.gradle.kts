@@ -107,6 +107,11 @@ android {
         buildConfig = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    composeCompiler {
+        stabilityConfigurationFiles.add(project.layout.projectDirectory.file("stability_config.conf"))
+        reportsDestination = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination = layout.buildDirectory.dir("compose_compiler")
+    }
 }
 
 // 全量 flavor 只输出通用 APK；分 ABI flavor 只输出四个单 ABI APK。

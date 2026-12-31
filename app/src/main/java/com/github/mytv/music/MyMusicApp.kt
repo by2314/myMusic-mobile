@@ -178,7 +178,7 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
 
     /**
      * 全局图片加载器：内存缓存按设备内存分级（低内存 10%，其他 25%），磁盘缓存固定 256MB，
-     * 解码用 INEXACT 换更小的位图与更快的速度；网络层复用 [NativeHttp.client] 的连接池与 HTTP/2。
+     * 解码用 INEXACT 换更小的位图与更快的速度；网络层用 [NativeHttp.imageClient]（共享连接池、独立图片并发配额，不抢接口请求名额）。
      * 目录沿用 Coil 自己的 image_cache。
      */
     override fun newImageLoader(context: android.content.Context): ImageLoader {
@@ -197,7 +197,7 @@ class MyMusicApp : Application(), ViewModelStoreOwner, Configuration.Provider, S
                     .build()
             }
             .components {
-                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { com.github.mytv.music.data.native.NativeHttp.client }))
+                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { com.github.mytv.music.data.native.NativeHttp.imageClient }))
             }
             .precision(Precision.INEXACT)
             .build()

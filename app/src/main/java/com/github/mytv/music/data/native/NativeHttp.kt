@@ -95,9 +95,20 @@ object NativeHttp {
         isLenient = true
     }
 
+    /**
+     * API 与图片共用的底层连接池（参考 Mochy-Music：同一池供各客户端复用空闲 TCP/HTTP2 连接）。
+     * 图片使用独立 Dispatcher 配额，不会把 API 的 maxRequestsPerHost=5 并发槽位占满（参考 NuvioTV）。
+     */
+    internal val connectionPool = okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES)
+
     /** 默认客户端；[MHubTls] 从这里派生出自带附加信任锚的那份。 */
     internal val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(connectionPool)
+        // Happy Eyeballs (RFC 6555)：IPv6 半通或运营商弱网下 IPv4/IPv6 并发竞速（250ms 间隔），
+        // 首个 TCP 握手成功者胜出，少等整段 15s connectTimeout。
+        .fastFallback(true)
+        .retryOnConnectionFailure(true)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
@@ -105,15 +116,23 @@ object NativeHttp {
         .followSslRedirects(true)
         .build()
 
+    /** 图片专用客户端：共享底层连接池（连接复用），独立 Dispatcher 防封面墙把接口并发挤满。 */
+    internal val imageClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            })
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
     /**
      * 不跟随跳转的客户端：OkHttp 自动跟随只把最终响应交出来，中间某一跳种下的 Set-Cookie 会丢掉
      * （QQ 扫码登录的 p_skey 就是这样丢的），需要自己顺着 Location 走时用这个。
+     * 由 [client].newBuilder() 派生，复用同一个连接池，不再另建一整套连接与清理线程。
      */
-    private val noRedirectClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(45, TimeUnit.SECONDS)
+    private val noRedirectClient = client.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .build()

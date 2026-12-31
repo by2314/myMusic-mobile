@@ -804,10 +804,21 @@ internal class CrossfadeController(
                 CrossfadeStatus.announce(null)
             }
 
+            private fun Player.getMediaItemAtOrNull(index: Int): MediaItem? =
+                if (index in 0 until mediaItemCount) getMediaItemAt(index) else null
+
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (player !== primary) return
-                // 队列一改，预载的那一份就旧了（换地址、插歌、挪位都算）
-                if (secondary != null) cancel("队列变了")
+                val loaded = secondary ?: return
+                // 只有当前曲目地址或下一首在队列中的地址/下标真的变了，预载才作废；
+                // 歌词更新改歌名/封面（updateNotificationMetadata → replaceMediaItem）也发 TIMELINE_CHANGED，
+                // 原来一刀切 cancel 会把蓝牙歌词模式下的每一句预载都打断，切歌时只能硬切或重缓冲。
+                val loadedUri = loaded.getMediaItemAtOrNull(preparedIndex)?.localConfiguration?.uri?.toString()
+                val currentUri = player.getMediaItemAtOrNull(preparedIndex)?.localConfiguration?.uri?.toString()
+                // 预载的那一项 URI 与主队列该位置 URI 不一致（换地址、插歌挪位），或已经切走该下标时才取消
+                if (loadedUri == null || currentUri == null || loadedUri != currentUri || player.currentMediaItemIndex > preparedIndex) {
+                    cancel("队列变了")
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {

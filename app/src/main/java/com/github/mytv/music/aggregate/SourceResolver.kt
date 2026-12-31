@@ -6,6 +6,11 @@ import com.github.mytv.music.data.Song
 import com.github.mytv.music.data.local.LOCAL_SOURCE
 import com.github.mytv.music.data.lx.LxPlatform
 import com.github.mytv.music.data.native.AudioQuality
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -42,6 +47,97 @@ class SourceResolver(
     private val urlCache = object : LinkedHashMap<String, CachedUrl>(32, 0.75f, true) {}
     private val negativeCache = object : LinkedHashMap<String, CachedFailure>(32, 0.75f, true) {}
     private val lock = Any()
+
+    private class StreamFetchResult(
+        val stream: com.github.mytv.music.data.native.PlayableStream?,
+        val failure: Throwable?,
+        val resolvedSong: Song,
+        val fellBackToAuto: Boolean,
+        val resolvedPreview: Boolean,
+        val resolvedActualQuality: String,
+    )
+
+    private class InFlight(val deferred: Deferred<StreamFetchResult>, val waiters: java.util.concurrent.atomic.AtomicInteger)
+    private val inFlightStreams = mutableMapOf<String, InFlight>()
+    private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private suspend fun performStreamFetch(
+        source: TrackSource,
+        cookie: String,
+        custom: Boolean,
+        customSongs: Lazy<List<Song>>,
+    ): StreamFetchResult {
+        var failure: Throwable? = null
+        var resolvedSong = source.song
+        var fellBackToAuto = false
+        var stream = runCatching {
+            if (custom) {
+                val result = repository.playableLxStream(customSongs.value, quality())
+                resolvedSong = result?.song ?: source.song
+                result?.stream
+            } else {
+                repository.playableStream(source.song, cookie, workDir(), quality())
+            }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            failure = it
+        }.getOrNull()
+        if (stream?.url.isNullOrBlank() && quality() != AudioQuality.Auto) {
+            // 锁档失败退回 Auto 再取一次（与原先逻辑一致）
+            fellBackToAuto = true
+            stream = runCatching {
+                if (custom) {
+                    val result = repository.playableLxStream(customSongs.value, AudioQuality.Auto)
+                    resolvedSong = result?.song ?: source.song
+                    result?.stream
+                } else {
+                    repository.playableStream(source.song, cookie, workDir(), AudioQuality.Auto)
+                }
+            }.onFailure {
+                if (it is CancellationException) throw it
+            }.getOrNull()
+        }
+        val resolvedPreview = stream?.preview == true || source.isPreview || isPreviewSource(source.providerId, resolvedSong)
+        val resolvedActualQuality = stream?.level?.let { AudioQuality.normalize(it) }?.id.orEmpty().ifBlank { stream?.level.orEmpty() }
+        return StreamFetchResult(stream, failure, resolvedSong, fellBackToAuto, resolvedPreview, resolvedActualQuality)
+    }
+
+    private fun recordStreamOutcome(
+        outcome: StreamFetchResult,
+        cacheKey: String,
+        qualityId: String,
+        customGeneration: Long,
+        custom: Boolean,
+    ) {
+        val stream = outcome.stream ?: return
+        val url = stream.url
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            if (url.isBlank()) {
+                negativeCache[cacheKey] = CachedFailure(now, customGeneration)
+                return@synchronized
+            }
+            val resolvedSong = outcome.resolvedSong
+            val actualQuality = outcome.resolvedActualQuality
+            val cachedQuality = when {
+                outcome.fellBackToAuto -> AudioQuality.Auto.id
+                qualityId != AudioQuality.Auto.id && actualQuality.isNotBlank() && AudioQuality.normalize(actualQuality) != AudioQuality.Auto -> actualQuality
+                else -> qualityId
+            }
+            urlCache[cacheKey] = CachedUrl(
+                url = url,
+                preview = outcome.resolvedPreview,
+                at = now,
+                ext = resolvedSong.ext,
+                bitrate = resolvedSong.bitrate,
+                extra = stream.extra,
+                quality = cachedQuality,
+                actualQuality = actualQuality,
+                generation = customGeneration,
+                song = resolvedSong,
+            )
+        }
+    }
 
     fun buildPolicy(track: CanonicalTrack, pinnedProvider: String? = null): SourcePolicy {
         val current = settings()
@@ -327,37 +423,39 @@ class SourceResolver(
             return Probe.Skipped("近期解析失败")
         }
 
-        var failure: Throwable? = null
-        var resolvedSong = source.song
-        var fellBackToAuto = false
-        var stream = runCatching {
-            if (custom) {
-                val result = repository.playableLxStream(customSongs.value, quality())
-                resolvedSong = result?.song ?: source.song
-                result?.stream
+        val fetchKey = "$cacheKey|$qualityId|$customGeneration"
+        val entry: InFlight
+        synchronized(lock) {
+            val running = inFlightStreams[fetchKey]
+            if (running != null) {
+                running.waiters.incrementAndGet()
+                entry = running
             } else {
-                repository.playableStream(source.song, cookie, workDir(), quality())
-            }
-        }.onFailure {
-            if (it is CancellationException) throw it
-            failure = it
-        }.getOrNull()
-        if (stream?.url.isNullOrBlank() && quality() != AudioQuality.Auto) {
-            // 用户锁了音质而这个平台给不了（没上架无损、账号没会员）：退回自动档再取一次，
-            // 宁可降档也要让这首歌响，不能因为一个音质偏好就整首播不出来。
-            fellBackToAuto = true
-            stream = runCatching {
-                if (custom) {
-                    val result = repository.playableLxStream(customSongs.value, AudioQuality.Auto)
-                    resolvedSong = result?.song ?: source.song
-                    result?.stream
-                } else {
-                    repository.playableStream(source.song, cookie, workDir(), AudioQuality.Auto)
+                val lazySongs = customSongs
+                val created = fetchScope.async {
+                    val outcome = performStreamFetch(source, cookie, custom, lazySongs)
+                    recordStreamOutcome(outcome, cacheKey, qualityId, customGeneration, custom)
+                    outcome
                 }
-            }.onFailure {
-                if (it is CancellationException) throw it
-            }.getOrNull()
+                entry = InFlight(created, java.util.concurrent.atomic.AtomicInteger(1))
+                inFlightStreams[fetchKey] = entry
+                created.invokeOnCompletion { synchronized(lock) { if (inFlightStreams[fetchKey] === entry) inFlightStreams.remove(fetchKey) } }
+            }
         }
+        val deferred = entry.deferred
+        // 取消某个调用方只减它的等待计数；如果没人还在等（全部跳歌/取消），立即取消底层取流省掉无用下载与限流配额。
+        val fetched = try {
+            deferred.await()
+        } catch (cancel: CancellationException) {
+            if (entry.waiters.decrementAndGet() <= 0) deferred.cancel()
+            throw cancel
+        } catch (_: Exception) {
+            StreamFetchResult(null, null, source.song, false, false, "")
+        }
+        val stream = fetched.stream
+        val failure = fetched.failure
+        val resolvedSong = fetched.resolvedSong
+        val fellBackToAuto = fetched.fellBackToAuto
         val url = stream?.url.orEmpty()
         if (url.isBlank()) {
             // 洛雪是「换源点了却回退」的主要出处，失败原因要进应用内日志，用户导日志时能看见
@@ -365,9 +463,7 @@ class SourceResolver(
                 val reason = repository.customSourceFailure().ifBlank { failure?.message.orEmpty() }
                 AppLog.w("SourceResolver", "洛雪取流失败《${track.title}》：${reason.take(300)}")
             }
-            synchronized(lock) {
-                negativeCache[cacheKey] = CachedFailure(System.currentTimeMillis(), customGeneration)
-            }
+
             val reason = failure?.message
                 ?.takeIf { source.providerId == "soda" && it.contains("签名器") }
                 ?.substringBefore("\n")
@@ -391,20 +487,8 @@ class SourceResolver(
             stream?.extra.orEmpty(),
             stream?.level.orEmpty().ifBlank { actualQuality?.id.orEmpty() },
         )
-        synchronized(lock) {
-            urlCache[cacheKey] = CachedUrl(
-                url = url,
-                preview = preview,
-                at = System.currentTimeMillis(),
-                ext = resolvedSource.song.ext,
-                bitrate = resolvedSource.song.bitrate,
-                extra = stream?.extra.orEmpty(),
-                quality = cachedQuality,
-                actualQuality = resolvedSource.actualQuality,
-                generation = customGeneration,
-                song = resolvedSong,
-            )
-        }
+        // urlCache 已由共享任务统一写入；此处只按调用方的 allowPreview / explicit 决定是否采纳
+
         // 地址拿到了但只是片段，而设置里不允许试听：当没有可用地址，继续试下一个平台；
         // 缓存里留着这份试听地址，用户打开「允许试听」后可以直接复用
         if (preview && !policy.allowPreview && !explicit) {
