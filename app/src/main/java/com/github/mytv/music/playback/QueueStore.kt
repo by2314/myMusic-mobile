@@ -5,6 +5,7 @@ import com.github.mytv.music.data.CoverShapeChoice
 import com.github.mytv.music.data.RepeatMode
 import com.github.mytv.music.data.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -99,9 +100,22 @@ class QueueStore(context: Context) {
         lock.withLock { write(queueFile, text) }
     }
 
-    suspend fun saveCursor(cursor: SavedCursor) = withContext(Dispatchers.IO) {
-        val text = json.encodeToString(cursor.copy(savedAt = System.currentTimeMillis()))
-        lock.withLock { write(cursorFile, text) }
+    private val cursorChannel = kotlinx.coroutines.channels.Channel<SavedCursor>(
+        kotlinx.coroutines.channels.Channel.CONFLATED,
+    )
+
+    init {
+        // 合并光标写盘：反复缓冲/换元数据同时发起多次 saveCursor 时只写最新一份，不排队逐个抢锁落盘
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
+            for (cursor in cursorChannel) {
+                val text = json.encodeToString(cursor.copy(savedAt = System.currentTimeMillis()))
+                lock.withLock { write(cursorFile, text) }
+            }
+        }
+    }
+
+    suspend fun saveCursor(cursor: SavedCursor) {
+        cursorChannel.trySend(cursor)
     }
 
     suspend fun clear() = withContext(Dispatchers.IO) {

@@ -88,6 +88,6 @@ private val NETEASE_PARAM = Regex("""[?&](param=\d+y\d+)""")
 private val JOOX_SIZE = Regex("""image\.joox\.com/JOOXcover/.+/(\d+)$""", RegexOption.IGNORE_CASE)
 
 /** 汽水的两种模板：`~tplv-b829550vbb-resize:960:960.png` 和 `~c5_375x375.jpg`。 */
-private val SODA_TPLV = Regex("""(~tplv-[\w-]+?)-resize:\d+:\d+\.(png|jpe?g|webp)$""")
+private val SODA_TPLV = Regex("""(~[\w-]+?)-resize:\d+:\d+\.(png|jpe?g|webp)$""")
 private val SODA_C5 = Regex("""~c5_(\d+x\d+)\.(png|jpe?g|webp)$""")
 private val APPLE_SIZE = Regex("""mzstatic\.com/image/thumb/.+/(\d+x\d+)bb\.(jpg|png|webp)$""", RegexOption.IGNORE_CASE)

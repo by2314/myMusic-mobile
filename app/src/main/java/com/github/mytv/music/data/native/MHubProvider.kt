@@ -640,8 +640,10 @@ class MHubProvider : BaseNativeProvider(MHUB_INFO) {
     private suspend fun awaitPlayback(task: TaskHandle): Prepared {
         val deadline = System.currentTimeMillis() + PREPARE_TIMEOUT_MS
         var lastUrl = task.audioUrl
+        var firstPoll = true
         while (System.currentTimeMillis() < deadline) {
-            delay(POLL_INTERVAL_MS)
+            // 第一轮立即查一次：服务端已缓存完成的任务直接返回，不再白等 2 秒
+            if (firstPoll) firstPoll = false else delay(POLL_INTERVAL_MS)
             val body = try {
                 NativeHttp.get(task.statusUrl, headers = mapOf("Accept" to "application/json"))
             } catch (error: Exception) {

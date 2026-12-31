@@ -139,6 +139,19 @@ class IdleState {
  * [holdAwake] 为 true 时不进入空闲：播放页上开着队列、定时、换源这类面板时，面板是单独的窗口，里面的按键到不了
  * 播放页的唤醒逻辑；照样计时的话控制栏会在面板后面淡出，关掉面板后回不到原来的按钮。
  */
+
+/** 经典歌词离屏模糊：按 0.5px 粒度复用 RenderEffect，换句补间不再每帧 new 一个 BlurEffect 触发 RenderNode 重建。 */
+private val lyricBlurCache = android.util.LruCache<Int, androidx.compose.ui.graphics.BlurEffect>(128)
+
+private fun cachedLyricBlurEffect(radiusPx: Float): androidx.compose.ui.graphics.BlurEffect {
+    val bucket = (radiusPx * 2f).toInt().coerceAtLeast(1)
+    lyricBlurCache[bucket]?.let { return it }
+    val r = bucket * 0.5f
+    val created = BlurEffect(r, r, TileMode.Decal)
+    lyricBlurCache.put(bucket, created)
+    return created
+}
+
 @Composable
 fun rememberIdleState(holdAwake: Boolean = false, timeoutMs: Long = 4_000L): IdleState {
     val state = remember { IdleState() }
@@ -781,7 +794,7 @@ private fun LyricRow(
                 val level = emphasis.value
                 alpha = lyricAlpha(level)
                 val blur = lyricBlurDp(level, blurSupported).dp.toPx()
-                renderEffect = if (blur > 0.05f) BlurEffect(blur, blur, TileMode.Decal) else null
+                renderEffect = if (blur > 0.05f) cachedLyricBlurEffect(blur) else null
                 // 渐隐区里的行离屏合成，下面才能用遮罩擦；其余不模糊的行把透明度直接乘到绘制上，
                 // 60% / 38% 的行不用每帧各开一个临时图层
                 compositingStrategy = when {
@@ -860,15 +873,30 @@ internal fun KaraokeLine(
 ) {
     val reduceMotion = LocalAppearance.current.reduceMotion || rememberSystemAnimationsOff()
     val now = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(position.value, playing, capFrames, reduceMotion) {
+    // 不把 position.value 放 LaunchedEffect key：否则播放中每 100ms 整行几十个字的 Text 都重组一次并重启协程。
+    // 循环内读取最新 position.value，只有 100ms 刻度变化时才重置外推锚点，其余帧只在 draw 阶段读 now。
+    LaunchedEffect(playing, capFrames, reduceMotion) {
+        var lastPos = position.value
+        var base = lastPos
+        var startNanos = withFrameNanos { it }
+        now.longValue = base
         if (!karaokeFrameLoopEnabled(playing, reduceMotion)) {
-            now.longValue = position.value
-            return@LaunchedEffect
+            while (true) {
+                withFrameNanos { }
+                if (position.value != lastPos) {
+                    lastPos = position.value
+                    now.longValue = lastPos
+                }
+            }
         }
-        val base = position.value
-        val startNanos = withFrameNanos { it }
         while (true) {
             withFrameNanos { frameNanos ->
+                val p = position.value
+                if (p != lastPos) {
+                    lastPos = p
+                    base = p
+                    startNanos = frameNanos
+                }
                 if (!capFrames || TvFrameGate.due(frameNanos)) now.longValue = base + (frameNanos - startNanos) / 1_000_000
             }
         }

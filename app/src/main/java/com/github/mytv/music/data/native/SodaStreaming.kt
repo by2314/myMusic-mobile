@@ -45,6 +45,7 @@ internal object SodaStreaming {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val startLock = Mutex()
+    private val startLocks = mutableMapOf<String, Mutex>()
     private val entries = ConcurrentHashMap<String, Stream>()
     private val failedTracks = ConcurrentHashMap.newKeySet<String>()
 
@@ -161,8 +162,37 @@ internal object SodaStreaming {
         preview: Boolean,
         workDir: File,
         userAgent: String,
-    ): String = startLock.withLock {
+    ): String {
         val extension = format.trim().lowercase().filter { it.isLetterOrDigit() }.ifEmpty { "m4a" }
+        // 无锁快路径：sizeHint 已知时先看内存/磁盘是否已有整首完成的缓存，避免已下载歌曲也排队发网络探测
+        if (sizeHint > 0) {
+            val marker = if (preview) "preview-" else ""
+            val fastName = "soda-stream-$trackId-$marker$sizeHint-$bitrate.$extension"
+            val fastFile = File(File(workDir, SodaProvider.SODA_CACHE_DIR), fastName)
+            val fastPath = fastFile.absolutePath
+            val hit = synchronized(startLock) {
+                entries[fastPath]?.takeIf { !it.isFailed() || it.isDone() }?.let { return@synchronized it.uri }
+                null
+            }
+            if (hit != null) return hit
+            if (fastFile.isFile && fastFile.length() == sizeHint) {
+                synchronized(startLock) {
+                    entries[fastPath]?.takeIf { !it.isFailed() || it.isDone() }?.let { return it.uri }
+                    fastFile.setLastModified(System.currentTimeMillis())
+                    val completed = Stream(fastFile, sizeHint, completed = true)
+                    entries[fastPath] = completed
+                    pruneCache(fastFile.parentFile!!, fastFile)
+                    return completed.uri
+                }
+            }
+        }
+        // 按曲目分锁（原来全局 startLock 包网络探测，A 歌探测时 B 歌连开始都不能开始）：
+        // 同一首歌仍严格串行防止并发写同一文件，不同歌可并行准备；sizeHint 未知时并发重复探测概率极低。
+        val lock = synchronized(startLocks) {
+            startLocks.getOrPut("$trackId|$preview|$bitrate|$extension") { Mutex() }
+        }
+        return lock.withLock {
+        // 进锁后再查一次：前一个并发调用者可能已经把它准备完了
         val probe = withContext(Dispatchers.IO) { probeStream(url, userAgent) }
         val total = probe.total.takeIf { it > 0 } ?: sizeHint
         if (total <= 0) throw IllegalStateException("汽水流长度未知")
@@ -265,6 +295,7 @@ internal object SodaStreaming {
                 if (tailStart != Long.MAX_VALUE) "(尾部)" else "",
         )
         stream.uri
+        }
     }
 
     /** 边下边解文件同样算进汽水缓存预算；正在下载的和最新两份不删（通常是正在播/预载的）。 */

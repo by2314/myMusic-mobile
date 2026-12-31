@@ -196,7 +196,6 @@ private data class ShellState(
     val sourcePickerOpen: Boolean,
     val mergeTrack: com.github.mytv.music.aggregate.CanonicalTrack?,
     val providers: List<com.github.mytv.music.data.ProviderInfo>,
-    val canonicalQueue: List<com.github.mytv.music.aggregate.CanonicalTrack>,
 ) {
     companion object {
         fun from(s: MusicUiState) = ShellState(
@@ -218,7 +217,6 @@ private data class ShellState(
             sourcePickerOpen = s.sourcePickerTrack != null,
             mergeTrack = s.mergeTrack,
             providers = s.providers,
-            canonicalQueue = s.canonicalQueue,
         )
     }
 }
@@ -874,11 +872,14 @@ fun MyMusicApp(model: MusicViewModel) {
             }
         }
         shell.mergeTrack?.let { track ->
+            val mergeQueue by remember(model) {
+                model.state.map { it.canonicalQueue }.distinctUntilChanged()
+            }.collectAsState(initial = model.state.value.canonicalQueue)
             val searchGroups by remember(model) {
                 model.searchState.map { it.aggregateGroups }.distinctUntilChanged()
             }.collectAsState(initial = model.searchState.value.aggregateGroups)
-            val candidates = remember(searchGroups, shell.canonicalQueue, track.id) {
-                (searchGroups + shell.canonicalQueue)
+            val candidates = remember(searchGroups, mergeQueue, track.id) {
+                (searchGroups + mergeQueue)
                     .distinctBy { it.id }
                     .filterNot { it.id == track.id }
             }

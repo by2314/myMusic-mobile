@@ -8696,9 +8696,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         effectiveReason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT,
                 )
             }
-            val index = controller?.currentMediaItemIndex ?: return
+            // 队列刚替换、播放器事件还在途中时，控制器下标可能指向旧队列的另一首：
+            // 按 item.mediaId 对齐 base.value.queue，找不到对应 key 时宁可跳过也不给错误的歌加载歌词/解析地址
+            val index = item?.mediaId?.let { id ->
+                base.value.queue.indexOfFirst { it.key == id }.takeIf { it >= 0 }
+            } ?: controller?.currentMediaItemIndex?.takeIf { idx ->
+                item == null && idx in base.value.queue.indices
+            } ?: return
             val song = base.value.queue.getOrNull(index) ?: return
-            val track = base.value.canonicalQueue.getOrNull(index)
+            val track = base.value.canonicalQueue.getOrNull(index)?.takeIf { t ->
+                song.key == item?.mediaId || t.sources.any { it.song.key == item?.mediaId }
+            } ?: base.value.canonicalQueue.getOrNull(index)
             aggregateActiveFeed?.let { feed ->
                 if (item?.mediaId == song.key && song.extra[AggregateFeedMetadata.SESSION] == feed.id && track != null) {
                     feed.playedTrackIds += track.id
@@ -8740,7 +8748,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val local = localFileFor(track)
                 if (local != null) {
                     val resolved = AggregateFeedMetadata.preserve(queued, local.first.song.copy(url = local.second))
-                    controller?.replaceMediaItem(index, mediaItem(resolved))
+                    val c = controller ?: return@launch
+                    if (index >= c.mediaItemCount || base.value.queue.getOrNull(index)?.key != resolved.key) return@launch
+                    c.replaceMediaItem(index, mediaItem(resolved))
                     prepareIfStopped()
                     resolvedSources[track.id] = local.first
                     base.value = base.value.copy(
@@ -9076,7 +9086,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             ) {
                 progressJumpAllowed = true
                 anchor.value = PositionAnchor(song?.key ?: previous?.key.orEmpty(), player.currentPosition.coerceAtLeast(0), SystemClock.elapsedRealtime())
-                persistCursor()
+                // 缓冲 BUFFERING<->READY 抖动不落盘（controller.currentPosition 滞后且 10s tick / 暂停已覆盖）
+                if (events.containsAny(
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_POSITION_DISCONTINUITY,
+                    )
+                ) {
+                    persistCursor()
+                }
             }
             base.value = base.value.copy(
                 current = song ?: base.value.current,
@@ -9690,12 +9708,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (persistenceStarted) return
         persistenceStarted = true
         viewModelScope.launch {
-            base.map { it.queue to it.playbackOrigin }
-                .distinctUntilChanged { old, new -> old.first === new.first && old.second == new.second }
+            // QueueStore 落盘前会清掉在线 URL（见 forDisk）：只比较实际会写盘的字段指纹，
+            // 预取下一首地址、改当前曲封面或元数据不再触发整队 JSON 序列化 + 磁盘重写。
+            base.map { state ->
+                Triple(
+                    state.queue.map { q -> if (q.url.startsWith("file:")) q.key to q.url else q.key to "" } to state.queue.size,
+                    state.playbackOrigin,
+                    state.queue.map { it.title to it.artist },
+                )
+            }
+                .distinctUntilChanged()
                 .debounce(QUEUE_SAVE_DEBOUNCE_MS)
-                .collect { (queue, origin) ->
-                    app.queueStore.saveQueue(queue, origin)
-                    if (queue.isNotEmpty()) persistCursor()
+                .collect {
+                    val cur = base.value.queue
+                    app.queueStore.saveQueue(cur, base.value.playbackOrigin)
                 }
         }
     }

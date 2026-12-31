@@ -185,7 +185,17 @@ fun CollectionScreen(
     val allSongs = collection.songs
     var searchOpen by rememberSaveable(collection.key) { mutableStateOf(false) }
     var searchQuery by rememberSaveable(collection.key) { mutableStateOf("") }
-    val songs = remember(allSongs, searchQuery) { filterCollectionSongs(allSongs, searchQuery) }
+    // 大歌单（几千首）内检索放到后台协程 + 120ms 防抖，避免每个按键在主线程扫描全量曲目
+    val songs by androidx.compose.runtime.produceState(initialValue = allSongs, allSongs, searchQuery) {
+        if (searchQuery.isBlank()) {
+            value = allSongs
+        } else {
+            kotlinx.coroutines.delay(120)
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                filterCollectionSongs(allSongs, searchQuery)
+            }
+        }
+    }
     val shownCollection = remember(collection, songs) { collection.copy(songs = songs) }
     val settingsTarget = rememberUpdatedState(onOpenPlaybackSettings)
     val openPlaybackSettings: () -> Unit = remember { { settingsTarget.value() } }
