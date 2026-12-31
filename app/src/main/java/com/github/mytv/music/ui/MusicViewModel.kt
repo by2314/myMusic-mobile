@@ -1339,12 +1339,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             val cookie = cookieFor(target.id)
-            val chartsResult = if (target.topLists) runCatching { app.repository.topLists(target.id, cookie) }
-            else Result.success(emptyList())
-            val hotResult = if (target.hotSongs) runCatching { app.repository.hotSongs(target.id, cookie, 12) }
-            else Result.success(emptyList())
+            // 榜单列表与热歌互不依赖，并发请求；特色榜单歌曲再依赖榜单列表结果
+            val (chartsResult, hotResult) = coroutineScope {
+                val chartsDeferred = async {
+                    if (target.topLists) runCatching { app.repository.topLists(target.id, cookie) }
+                    else Result.success(emptyList())
+                }
+                val hotDeferred = async {
+                    if (target.hotSongs) runCatching { app.repository.hotSongs(target.id, cookie, 12) }
+                    else Result.success(emptyList())
+                }
+                chartsDeferred.await() to hotDeferred.await()
+            }
+            if (generation != chartsGeneration) return@launch
             val charts = chartsResult.getOrDefault(emptyList())
             val featured = charts.firstOrNull()
+            val error = listOfNotNull(chartsResult.exceptionOrNull(), hotResult.exceptionOrNull())
+                .firstOrNull()?.message.orEmpty()
+            val hot = hotResult.getOrDefault(emptyList())
+            // 先展示榜单和热歌，特色榜单歌曲随后补进，不让次要请求卡住整页首屏
+            _charts.value = ChartsUiState(
+                providerId = target.id,
+                providerName = target.name,
+                supported = target.topLists,
+                charts = charts,
+                featuredSongs = emptyList(),
+                hotSongs = hot,
+                loading = false,
+                error = error,
+                loadedAt = System.currentTimeMillis(),
+            )
             val featuredSongs = if (featured != null && target.topListSongs) {
                 runCatching { app.repository.topListSongs(target.id, cookie, featured.id).take(3) }
                     .getOrDefault(emptyList())
@@ -1352,27 +1376,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 emptyList()
             }
             if (generation != chartsGeneration) return@launch
-            val error = listOfNotNull(chartsResult.exceptionOrNull(), hotResult.exceptionOrNull())
-                .firstOrNull()?.message.orEmpty()
-            val hot = hotResult.getOrDefault(emptyList())
+            val now = System.currentTimeMillis()
             chartCache[target.id] = CachedCharts(
-                at = System.currentTimeMillis(),
+                at = now,
                 charts = charts,
                 featuredSongs = featuredSongs,
                 hotSongs = hot,
                 error = error,
             )
-            _charts.value = ChartsUiState(
-                providerId = target.id,
-                providerName = target.name,
-                supported = target.topLists,
-                charts = charts,
-                featuredSongs = featuredSongs,
-                hotSongs = hot,
-                loading = false,
-                error = error,
-                loadedAt = System.currentTimeMillis(),
-            )
+            _charts.update { state ->
+                if (state.providerId != target.id || state.charts != charts) state
+                else state.copy(featuredSongs = featuredSongs)
+            }
         }
     }
 
@@ -2076,38 +2091,48 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val recommendationCached = recommendationCache[target.id]
             val useRecommendationCache = !force && recommendationCached != null &&
                 System.currentTimeMillis() - recommendationCached.at < BROWSE_CACHE_MS
-            val recommendationsResult = if (target.recommendedPlaylists) {
-                if (useRecommendationCache) Result.success(recommendationCached!!.items)
-                else runCatching { app.repository.recommended(target.id, cookie) }
-            } else {
-                Result.success(emptyList())
-            }
-            if (generation != playlistsGeneration) return@launch
-            if (target.recommendedPlaylists && !useRecommendationCache) {
-                recommendationsResult.getOrNull()?.let {
-                    recommendationCache[target.id] = CachedRecommendations(System.currentTimeMillis(), it)
+            coroutineScope {
+                // 推荐歌单与分类列表互不依赖同时发出；谁先回来先更新界面，不等慢的一方
+                val recommendationsDeferred = async {
+                    if (target.recommendedPlaylists) {
+                        if (useRecommendationCache) Result.success(recommendationCached!!.items)
+                        else runCatching { app.repository.recommended(target.id, cookie) }
+                    } else {
+                        Result.success(emptyList())
+                    }
+                }
+                val categoriesDeferred = async {
+                    if (target.playlistCategories) runCatching { app.repository.categories(target.id, cookie) }
+                    else Result.success(emptyList())
+                }
+                val recommendationsResult = recommendationsDeferred.await()
+                if (generation != playlistsGeneration) {
+                    categoriesDeferred.cancel()
+                    return@coroutineScope
+                }
+                if (target.recommendedPlaylists && !useRecommendationCache) {
+                    recommendationsResult.getOrNull()?.let {
+                        recommendationCache[target.id] = CachedRecommendations(System.currentTimeMillis(), it)
+                    }
+                }
+                _playlists.update {
+                    it.copy(
+                        recommendations = recommendationsResult.getOrDefault(emptyList()),
+                        recommendationsLoading = false,
+                        recommendationsError = recommendationsResult.exceptionOrNull()?.message.orEmpty(),
+                    )
+                }
+                val categoriesResult = categoriesDeferred.await()
+                if (generation != playlistsGeneration) return@coroutineScope
+                _playlists.update {
+                    it.copy(
+                        categories = categoriesResult.getOrDefault(emptyList()),
+                        categoriesLoading = false,
+                        categoriesError = categoriesResult.exceptionOrNull()?.message.orEmpty(),
+                    )
                 }
             }
-            _playlists.update {
-                it.copy(
-                    recommendations = recommendationsResult.getOrDefault(emptyList()),
-                    recommendationsLoading = false,
-                    recommendationsError = recommendationsResult.exceptionOrNull()?.message.orEmpty(),
-                )
-            }
-            val categoriesResult = if (target.playlistCategories) {
-                runCatching { app.repository.categories(target.id, cookie) }
-            } else {
-                Result.success(emptyList())
-            }
             if (generation != playlistsGeneration) return@launch
-            _playlists.update {
-                it.copy(
-                    categories = categoriesResult.getOrDefault(emptyList()),
-                    categoriesLoading = false,
-                    categoriesError = categoriesResult.exceptionOrNull()?.message.orEmpty(),
-                )
-            }
             if (_playlists.value.mode == PlaylistMode.Category &&
                 _playlists.value.categoryPlaylists.isEmpty() &&
                 target.playlistCategories
@@ -2156,9 +2181,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             listenStarting = current.listenStarting,
         )
         viewModelScope.launch {
-            if (categoryProviders.isNotEmpty()) loadCrossCategories(categoryProviders, force, generation)
-            // 听歌模式等切到这个页签时再拉；刷新时一起更新
-            if (loadListeningNow) loadAllListeningModes()
+            // 聚合分类与全源听歌模式互不依赖，并行加载
+            launch {
+                if (categoryProviders.isNotEmpty()) loadCrossCategories(categoryProviders, force, generation)
+            }
+            launch {
+                if (loadListeningNow) loadAllListeningModes()
+            }
         }
     }
 
@@ -2179,8 +2208,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         force: Boolean,
         generation: Int,
     ) {
-        val results = providers.map { provider ->
-            provider to runCatching { app.repository.categories(provider.id, cookieFor(provider.id)) }
+        val results = coroutineScope {
+            providers.map { provider ->
+                async {
+                    provider to runCatching { app.repository.categories(provider.id, cookieFor(provider.id)) }
+                }
+            }.map { it.await() }
         }
         if (generation != playlistsGeneration || !_playlists.value.allSources) return
         val ok = linkedMapOf<String, ProviderCategories>()

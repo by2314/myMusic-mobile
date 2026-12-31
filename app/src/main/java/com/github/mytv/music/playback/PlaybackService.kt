@@ -388,14 +388,12 @@ class PlaybackService : MediaSessionService() {
             // 起播/拖进度时少攒一会儿就能出声；稳态缓冲留给网络抖动，回退保留 15 秒方便往回拖
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMsForStreaming(8_000, 40_000, 120, 400)
-                    .setBufferDurationsMsForLocalPlayback(2_000, 12_000, 60, 200)
+                    .setBufferDurationsMsForStreaming(15_000, 60_000, 180, 1_000)
+                    .setBufferDurationsMsForLocalPlayback(5_000, 20_000, 80, 400)
                     .setBackBuffer(15_000, false)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build(),
             )
-            // 播放线程没有待处理任务时按输出缓冲半程唤醒，少占 CPU 给界面响应让路
-            .experimentalSetDynamicSchedulingEnabled(true)
             .setMediaSourceFactory(mediaSourceFactory)
         app?.let {
             builder.setRenderersFactory(
@@ -849,12 +847,12 @@ private class RhythmRenderersFactory(
     private val crossfadeParams: CrossfadeParams,
     private val modeProvider: () -> AudioOutputMode,
 ) : DefaultRenderersFactory(context) {
-    // 仅 PCM 路径使用：按设备最小缓冲 4 倍自适应收口到 90–250ms；直通 250ms 保持默认
+    // 仅 PCM 路径使用：按设备最小缓冲 4 倍自适应收口到 150–350ms；兼顾起播延迟与蓝牙/高码率抗欠载；直通 250ms 保持默认
     @Suppress("DEPRECATION")
     private val audioTrackBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
         .setPcmBufferMultiplicationFactor(4)
-        .setMinPcmBufferDurationUs(90_000)
-        .setMaxPcmBufferDurationUs(250_000)
+        .setMinPcmBufferDurationUs(150_000)
+        .setMaxPcmBufferDurationUs(350_000)
         .setPassthroughBufferDurationUs(250_000)
         .build()
 
@@ -883,7 +881,7 @@ private class RhythmRenderersFactory(
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
             // Media3 1.11 默认给 PCM 固定 500ms 的 AudioTrack 缓冲，会把输出延迟拉长；
-            // 这里按设备最小缓冲 4 倍自适应收口到 90–250ms，蓝牙等高要求设备仍保留余量，系统要求更高时再放大。
+            // 这里按设备最小缓冲 4 倍自适应收口到 150–350ms，蓝牙/高解析等高要求设备留足余量，避免欠载卡顿。
             .setAudioTrackBufferSizeProvider(audioTrackBufferSizeProvider)
             // Android 14+ USB DAC：匹配到 bit-perfect mixer 时绕过系统混音重采样直接送 DAC
             .setAudioTrackProvider(

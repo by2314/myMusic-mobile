@@ -19,6 +19,9 @@ import com.github.mytv.music.data.TopList
 import com.github.mytv.music.data.normalizePublishTime
 import com.github.mytv.music.data.toAlbumSummary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -1911,10 +1914,38 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
             } else {
                 kugouQualityForHash(song, hash) ?: AudioQuality.High
             }
-            // 超清 96kHz / 沉浸环绕声走 V5 的 viper_clear / viper_atmos；Auto 在同一 res_hash 上
-            // 按超清 → 环绕 → Hi-Res 顺序试，拿不到再退回旧接口，保证获取时先要最高档。
+            // 超清 96kHz / 沉浸环绕声走 V5 的 viper_clear / viper_atmos；Auto 并发探测这两个高档
+            // 并限时等待，拿不到再走 Hi-Res/旧接口，既先要最高档又不让慢接口拖住起播。
+            if (requestedQuality == AudioQuality.Auto && hash == resHash) {
+                val highTier = coroutineScope {
+                    val ultra = async {
+                        runCatching {
+                            withTimeoutOrNull(HIGH_TIER_PROBE_TIMEOUT_MS) {
+                                fetchUrlV5(sessionCookie, song, hash, AudioQuality.Ultra)
+                            }
+                        }.getOrNull()
+                    }
+                    val spatial = async {
+                        runCatching {
+                            withTimeoutOrNull(HIGH_TIER_PROBE_TIMEOUT_MS) {
+                                fetchUrlV5(sessionCookie, song, hash, AudioQuality.Spatial)
+                            }
+                        }.getOrNull()
+                    }
+                    val candidates = listOfNotNull(ultra.await(), spatial.await())
+                        .filter { it.url.isNotBlank() }
+                    kugouBestStream(candidates)?.takeIf { info ->
+                        kugouQualitySatisfies(info, AudioQuality.Ultra) ||
+                            kugouQualitySatisfies(info, AudioQuality.Spatial)
+                    }
+                }
+                if (highTier != null) {
+                    vipCache.value = true
+                    return highTier
+                }
+            }
             val v5Qualities = if (requestedQuality == AudioQuality.Auto && hash == resHash) {
-                listOf(AudioQuality.Ultra, AudioQuality.Spatial, AudioQuality.HiRes)
+                listOf(AudioQuality.HiRes)
             } else {
                 listOf(hashQuality)
             }
@@ -4416,6 +4447,9 @@ class KugouProvider : BaseNativeProvider(KUGOU_INFO) {
         val WHITESPACE_REGEX = Regex("""\s+""")
     }
 }
+
+/** 酷狗超清/环绕高档探测的网络等待上限，避免接口卡住拖慢自动取流。 */
+private const val HIGH_TIER_PROBE_TIMEOUT_MS = 1_200L
 
 /** 酷狗的可选音质档，从高到低。移植自 music-lib 的 kugou/quality.go。 */
 internal val KUGOU_QUALITY_LADDER: AudioQualityLadder = AudioQualityLadder.of(
